@@ -10,7 +10,7 @@ object TelebirrParser {
         Regex("""(?:ETB|Birr|ብር)\s*$num""", opts),
         Regex("""$num\s*(?:ETB|Birr|ብር)""", opts)
     )
-    private val nameRx = Regex("""from\s+(.+?)(?=\s*[(\[]|\s+\d{7,}|\s+on\s|\s+at\s|\.\s|$)""", opts)
+    private val nameRx = Regex("""from\s+(.+?)(?=\s*[(\[,]|\s+\d{7,}|\s+on\s|\s+at\s|\.\s|$)""", opts)
     private val txRx = Regex("""(?:transaction\s*(?:number|id|no\.?)|txn(?:\s*id)?)\D{0,6}([A-Z0-9]{8,})""", opts)
 
     fun parse(body: String): Parsed? {
@@ -18,7 +18,7 @@ object TelebirrParser {
         if (!isReceive) return null            // ignore "sent/paid/airtime" messages
         val amount = amountRxs.firstNotNullOfOrNull { it.find(body) }
             ?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull() ?: return null
-        val name = nameRx.find(body)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() } ?: "Unknown"
+        val name = nameRx.find(body)?.groupValues?.get(1)?.trim()?.take(40)?.takeIf { it.isNotEmpty() } ?: "Unknown"
         val tx = txRx.find(body)?.groupValues?.get(1) ?: "h" + body.hashCode()
         return Parsed(name, amount, tx)
     }

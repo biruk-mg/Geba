@@ -3,6 +3,7 @@ package com.geba.app
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -32,6 +34,7 @@ class MainActivity : ComponentActivity() {
     private val askSms = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED)
             askSms.launch(Manifest.permission.RECEIVE_SMS)
         val app = application as GebaApp
@@ -57,7 +60,7 @@ fun GebaScreen(app: GebaApp) {
             Text("ገብቷል", color = OnGreen, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Text("✓", color = OnGreen, fontSize = 96.sp, fontWeight = FontWeight.Bold)
             Text("${fmt(f.amount)} ብር", color = OnGreen, fontSize = 64.sp, fontWeight = FontWeight.ExtraBold)
-            Text(f.name, color = OnGreen, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text(f.name, color = OnGreen, fontSize = 30.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         return
     }
@@ -71,11 +74,11 @@ fun GebaScreen(app: GebaApp) {
         if (trip.isEmpty()) Text("በመጠበቅ ላይ", color = Dim, fontSize = 18.sp)
         trip.takeLast(4).reversed().forEach {
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text(it.name, color = Fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(it.name, color = Fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it.time)), color = Dim, fontSize = 14.sp)
                 }
-                Text("${fmt(it.amount)} ብር", color = Fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text("${fmt(it.amount)} ብር", color = Fg, fontSize = 24.sp, fontWeight = FontWeight.Bold, softWrap = false)
             }
         }
         Spacer(Modifier.weight(1f))

@@ -5,10 +5,13 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
@@ -48,6 +51,7 @@ fun GebaScreen(app: GebaApp) {
     val trip = snap.payments.filter { it.trip == snap.trip }
     val latest = snap.payments.lastOrNull()
     var flash by remember { mutableStateOf<Payment?>(null) }
+    var screen by remember { mutableStateOf("trip") }
     LaunchedEffect(latest?.id) {
         if (latest != null && System.currentTimeMillis() - latest.time < 5000) {
             flash = latest; delay(3000); flash = null
@@ -64,8 +68,16 @@ fun GebaScreen(app: GebaApp) {
         }
         return
     }
+    if (screen == "today") { TodayScreen(snap) { screen = "trip" }; return }
     Column(Modifier.fillMaxSize().background(Bg).padding(20.dp).statusBarsPadding()) {
-        Text("This trip", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("This trip", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Button(onClick = { screen = "today" }, modifier = Modifier.heightIn(min = 56.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282A2F), contentColor = Fg)) {
+                Text("ዛሬ", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
         Spacer(Modifier.height(24.dp))
         Text("Paid", color = Dim, fontSize = 14.sp)
         Text("${trip.size}", color = Fg, fontSize = 72.sp, fontWeight = FontWeight.ExtraBold)
@@ -90,6 +102,50 @@ fun GebaScreen(app: GebaApp) {
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE2E2E9), contentColor = Bg)) {
             Text("አዲስ ጉዞ", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+fun TodayScreen(snap: Snapshot, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val day = SimpleDateFormat("yyyyMMdd", Locale.getDefault())
+    val today = day.format(Date())
+    val todays = snap.payments.filter { day.format(Date(it.time)) == today }
+    val trips = todays.groupBy { it.trip }.entries.sortedByDescending { it.key }
+    Column(Modifier.fillMaxSize().background(Bg).padding(20.dp).statusBarsPadding().verticalScroll(rememberScrollState())) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onBack, modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 56.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282A2F), contentColor = Fg)) {
+                Text("←", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(16.dp))
+            Text("Today", color = Fg, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(24.dp))
+        Column(Modifier.fillMaxWidth().background(Color(0xFF1A1B21)).padding(20.dp)) {
+            Text("Total received today", color = Dim, fontSize = 14.sp)
+            Text("${fmt(todays.sumOf { it.amount })} ብር", color = Fg, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Trips", color = Dim, fontSize = 16.sp)
+                Text("${trips.size}", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("TRIPS", color = Dim, fontSize = 14.sp)
+        if (trips.isEmpty()) Text("—", color = Dim, fontSize = 18.sp)
+        trips.forEachIndexed { i, e ->
+            val last = e.value.maxOf { it.time }
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column {
+                    Text("Trip ${trips.size - i}", color = Fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${e.value.size} paid · " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(last)),
+                        color = Dim, fontSize = 14.sp)
+                }
+                Text("${fmt(e.value.sumOf { it.amount })} ብር", color = Fg, fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold, softWrap = false)
+            }
         }
     }
 }

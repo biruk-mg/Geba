@@ -1,0 +1,26 @@
+package com.geba.app
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.provider.Telephony
+import java.util.concurrent.atomic.AtomicBoolean
+
+class SmsReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        val msgs = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
+        if (msgs.isEmpty() || msgs[0].originatingAddress?.trim() != "127") return
+        val parsed = TelebirrParser.parse(msgs.joinToString("") { it.messageBody ?: "" }) ?: return
+        val app = ctx.applicationContext as GebaApp
+        if (!app.store.add(parsed)) return
+
+        val pending = goAsync()
+        val finished = AtomicBoolean(false)
+        val finish = { if (finished.compareAndSet(false, true)) pending.finish() }
+        app.speaker.payment(parsed.name, parsed.amount) { finish() }
+        Handler(Looper.getMainLooper()).postDelayed({ finish() }, 8000) // safety timeout
+    }
+}

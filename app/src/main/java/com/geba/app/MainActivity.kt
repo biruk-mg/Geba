@@ -44,11 +44,11 @@ private var dark by mutableStateOf(false) // light by default: readable in sunli
 private val Bg: Color get() = if (dark) Color(0xFF111318) else Color(0xFFFFFFFF)
 private val Fg: Color get() = if (dark) Color(0xFFF0F0F7) else Color(0xFF111318)
 private val Dim: Color get() = if (dark) Color(0xFFC2C6D6) else Color(0xFF424754)
-private val Surf1: Color get() = if (dark) Surf1 else Color(0xFFF1F1F8)
-private val Surf2: Color get() = if (dark) Surf2 else Color(0xFFE2E2EA)
-private val BtnBg: Color get() = if (dark) BtnBg else Color(0xFF111318)
-private val WarnBg: Color get() = if (dark) WarnBg else WarnFg
-private val WarnFg: Color get() = if (dark) WarnFg else Color(0xFF432C00)
+private val Surf1: Color get() = if (dark) Color(0xFF1A1B21) else Color(0xFFF1F1F8)
+private val Surf2: Color get() = if (dark) Color(0xFF282A2F) else Color(0xFFE2E2EA)
+private val BtnBg: Color get() = if (dark) Color(0xFFE2E2E9) else Color(0xFF111318)
+private val WarnBg: Color get() = if (dark) Color(0xFF604100) else Color(0xFFFFDEAC)
+private val WarnFg: Color get() = if (dark) Color(0xFFFFDEAC) else Color(0xFF432C00)
 private val Green = Color(0xFF21E371); private val OnGreen = Color(0xFF003916)
 
 fun fmt(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else "%.2f".format(d)

@@ -8,6 +8,12 @@ class GebaApp : Application() {
     lateinit var license: License
     override fun onCreate() {
         super.onCreate()
+        // Save any crash so the app can show it on next start (so the developer can read it)
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try { getSharedPreferences("crash", 0).edit().putString("trace", android.util.Log.getStackTraceString(e).take(3000)).commit() } catch (_: Throwable) {}
+            old?.uncaughtException(t, e)
+        }
         store = TripStore(this)
         speaker = Speaker(this)
         license = License(this)

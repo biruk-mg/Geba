@@ -75,6 +75,8 @@ fun GebaScreen(app: GebaApp) {
     var screen by remember { mutableStateOf("trip") }
     val ctx = LocalContext.current
     val lic = app.license
+    val crashPrefs = remember { ctx.getSharedPreferences("crash", 0) }
+    var crash by remember { mutableStateOf(crashPrefs.getString("trace", null)) }
     val vc = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt() }
     val scope = rememberCoroutineScope()
     var plans by remember { mutableStateOf(listOf<Triple<String, String, Int>>()) }
@@ -84,13 +86,13 @@ fun GebaScreen(app: GebaApp) {
     var taps by remember { mutableStateOf(0) }
     var tick by remember { mutableStateOf(0) }
     suspend fun refresh() {
-        withContext(Dispatchers.IO) { runCatching { Api.status(lic.deviceId, vc) } }.onSuccess {
+        withContext(Dispatchers.IO) { runCatching { Api.status(lic.deviceId, vc) } }.onSuccess { runCatching {
             lic.sync(it.getLong("now"), it.getLong("expiresAt"))
             lic.setControl(it.optBoolean("blocked"), it.optString("message"), it.optString("updateUrl"))
             mode = it.optString("mode", "chapa"); payNumber = it.optString("payNumber", "")
             val a = it.getJSONArray("plans")
             plans = (0 until a.length()).map { i -> a.getJSONObject(i).let { p -> Triple(p.getString("id"), p.getString("label"), p.getInt("price")) } }
-        }
+        } }
     }
     LaunchedEffect(Unit) { while (true) { refresh(); tick++; delay(60_000) } }
     LaunchedEffect(Unit) { while (true) { delay(30_000); tick++ } }
@@ -112,6 +114,8 @@ fun GebaScreen(app: GebaApp) {
         return
     }
     val view = if (lic.blocked && screen != "collector") "blocked" else if (screen == "checking") "checking" else if (screen == "collector") "collector" else if (locked) "plans" else screen
+    val trace = crash
+    if (trace != null) { CrashScreen(trace) { crashPrefs.edit().remove("trace").apply(); crash = null }; return }
     if (view == "blocked") {
         BlockedScreen(lic.blockMsg, lic.blockUrl, lic.deviceId.take(8),
             { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(lic.blockUrl))) },
@@ -336,5 +340,21 @@ fun BlockedScreen(message: String, updateUrl: String, shortId: String, onOpen: (
         if (updateUrl.isNotBlank()) Button(onClick = onOpen, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Update", fontSize = 18.sp) }
         TextButton(onClick = onCall) { Text("Call us", color = Dim, fontSize = 18.sp) }
         Text("ID: $shortId", color = Dim, fontSize = 14.sp)
+    }
+}
+
+@Composable
+fun CrashScreen(trace: String, onDone: () -> Unit) {
+    val clip = LocalClipboardManager.current
+    Column(Modifier.fillMaxSize().background(Bg).padding(16.dp).statusBarsPadding()) {
+        Text("Geba had a problem", color = Fg, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Tap Copy and send the text to the developer.", color = Dim, fontSize = 14.sp)
+        Spacer(Modifier.height(8.dp))
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Text(trace, color = Fg, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = { clip.setText(AnnotatedString(trace)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Copy", fontSize = 18.sp) }
+        TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Continue", color = Dim, fontSize = 16.sp) }
     }
 }

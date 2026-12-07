@@ -11,8 +11,8 @@ android {
         applicationId = "com.geba.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = 6
+        versionName = "0.6"
     }
     signingConfigs {
         getByName("debug") {

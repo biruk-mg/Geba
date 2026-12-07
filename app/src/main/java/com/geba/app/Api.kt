@@ -5,8 +5,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object Api {
-    const val BASE = "https://geba-server.onrender.com"   // <- put your server address here
-    const val SUPPORT = "+251916289368"                     // <- your support phone number
+    const val BASE = "https://YOUR-SERVER.onrender.com"   // <- put your server address here
+    const val SUPPORT = "+251900000000"                     // <- your support phone number
 
     private fun call(method: String, path: String, body: String? = null): JSONObject {
         val c = URL(BASE + path).openConnection() as HttpURLConnection
@@ -26,6 +26,7 @@ object Api {
         c.outputStream.use { it.write(body.toString().toByteArray()) }
         return c.responseCode
     }
+    fun startTrial(id: String) = post("/trial", JSONObject().put("deviceId", id))
     fun redeem(id: String, tx: String) = post("/redeem", JSONObject().put("deviceId", id).put("tx", tx))
     /** Collector phone only: send a received payment to the server (retries 3 times). */
     fun forward(key: String, p: Parsed) {

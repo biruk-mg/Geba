@@ -38,4 +38,8 @@ class License(ctx: Context) {
     fun locked() = blocked || expiresAt == 0L || (expired() && (sp.getBoolean("locked", false) || now() > expiresAt + 2 * 3600_000))
     fun lockNow() { if (expired()) sp.edit().putBoolean("locked", true).apply() }
     fun hoursLeft() = (expiresAt - now()) / 3600_000
+    fun daysLeft() = (expiresAt - now() + 86_399_999) / 86_400_000
+    var trial: Boolean
+        get() = sp.getBoolean("trial", false)
+        set(v) { sp.edit().putBoolean("trial", v).apply() }
 }

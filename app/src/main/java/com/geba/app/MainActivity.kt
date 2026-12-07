@@ -84,11 +84,14 @@ fun GebaScreen(app: GebaApp) {
     var mode by remember { mutableStateOf("chapa") }
     var payNumber by remember { mutableStateOf("") }
     var taps by remember { mutableStateOf(0) }
+    var trialBusy by remember { mutableStateOf(false) }
+    var trialErr by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
     suspend fun refresh() {
         withContext(Dispatchers.IO) { runCatching { Api.status(lic.deviceId, vc) } }.onSuccess { runCatching {
             lic.sync(it.getLong("now"), it.getLong("expiresAt"))
             lic.setControl(it.optBoolean("blocked"), it.optString("message"), it.optString("updateUrl"))
+            lic.trial = it.optBoolean("trial")
             mode = it.optString("mode", "chapa"); payNumber = it.optString("payNumber", "")
             val a = it.getJSONArray("plans")
             plans = (0 until a.length()).map { i -> a.getJSONObject(i).let { p -> Triple(p.getString("id"), p.getString("label"), p.getInt("price")) } }
@@ -113,13 +116,23 @@ fun GebaScreen(app: GebaApp) {
         }
         return
     }
-    val view = if (lic.blocked && screen != "collector") "blocked" else if (screen == "checking") "checking" else if (screen == "collector") "collector" else if (locked) "plans" else screen
+    val view = if (lic.blocked && screen != "collector") "blocked" else if (screen == "checking") "checking" else if (screen == "collector") "collector" else if (lic.expiresAt == 0L) "welcome" else if (locked) "plans" else screen
     val trace = crash
     if (trace != null) { CrashScreen(trace) { crashPrefs.edit().remove("trace").apply(); crash = null }; return }
     if (view == "blocked") {
         BlockedScreen(lic.blockMsg, lic.blockUrl, lic.deviceId.take(8),
             { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(lic.blockUrl))) },
             { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Api.SUPPORT))) })
+        return
+    }
+    if (view == "welcome") {
+        WelcomeScreen(trialErr, trialBusy) {
+            scope.launch {
+                trialBusy = true; trialErr = false
+                withContext(Dispatchers.IO) { runCatching { Api.startTrial(lic.deviceId) } }
+                refresh(); trialErr = lic.expiresAt == 0L; trialBusy = false
+            }
+        }
         return
     }
     if (view == "checking") {
@@ -149,7 +162,7 @@ fun GebaScreen(app: GebaApp) {
         }
         return
     }
-    if (view == "collector") { CollectorScreen(lic) { screen = "trip" }; return }
+    if (view == "collector") { CollectorScreen(lic, { app.speaker.payment("Test", 20.0) }) { screen = "trip" }; return }
     if (view == "today") { TodayScreen(snap) { screen = "trip" }; return }
     Column(Modifier.fillMaxSize().background(Bg).padding(20.dp).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -165,6 +178,11 @@ fun GebaScreen(app: GebaApp) {
                 Text("ዛሬ", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
             }
+        }
+        if (lic.expiresAt > 0 && !lic.expired()) {
+            val d = lic.daysLeft()
+            Spacer(Modifier.height(4.dp))
+            Text((if (lic.trial) "Free trial" else "Plan") + " · $d " + (if (d == 1L) "day" else "days") + " left", color = Dim, fontSize = 14.sp)
         }
         if (lic.expiresAt > 0 && !lic.expired() && lic.hoursLeft() < 2) {
             Spacer(Modifier.height(12.dp))
@@ -189,10 +207,15 @@ fun GebaScreen(app: GebaApp) {
             }
         }
         Spacer(Modifier.weight(1f))
-        TextButton(onClick = { // TEST ONLY: remove before giving to crews
-            val p = Parsed("Test Person", 20.0, "T" + System.nanoTime())
-            if (app.store.add(p)) app.speaker.payment(p.name, p.amount)
-        }) { Text("test", color = Dim) }
+        if (lic.trial && lic.expiresAt > 0 && !lic.expired()) {
+            val wk = plans.firstOrNull { it.first == "week" } ?: plans.firstOrNull()
+            if (wk != null) {
+                Button(onClick = { screen = "plans" }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(bottom = 8.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) {
+                    Text("★ Recommended: ${wk.second} · ${wk.third} ብር — tap to pay", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         Button(onClick = { if (lic.expired()) { lic.lockNow(); tick++ } else app.store.newTrip() },
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             colors = ButtonDefaults.buttonColors(containerColor = BtnBg, contentColor = Bg)) {
@@ -257,9 +280,9 @@ fun PlansScreen(plans: List<Triple<String, String, Int>>, locked: Boolean, mode:
         Spacer(Modifier.height(24.dp))
         if (plans.isEmpty()) Text("No internet. Connect and wait a moment…", color = Dim, fontSize = 18.sp)
         if (mode == "manual") {
-            plans.forEach { (_, label, price) ->
+            plans.forEach { (pid, label, price) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(label, color = Fg, fontSize = 20.sp); Text("$price ብር", color = Fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text(if (pid == "week") "★ $label" else label, color = Fg, fontSize = 20.sp); Text("$price ብር", color = Fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -278,7 +301,7 @@ fun PlansScreen(plans: List<Triple<String, String, Int>>, locked: Boolean, mode:
             Button(onClick = { onPick(id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(vertical = 6.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(if (id == "week") "★ $label" else label, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text("$price ብር", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
@@ -289,7 +312,7 @@ fun PlansScreen(plans: List<Triple<String, String, Int>>, locked: Boolean, mode:
 }
 
 @Composable
-fun CollectorScreen(lic: License, onBack: () -> Unit) {
+fun CollectorScreen(lic: License, onTest: () -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     var key by remember { mutableStateOf(lic.collectorKey ?: "") }
     var on by remember { mutableStateOf(lic.collectorKey != null) }
@@ -304,6 +327,9 @@ fun CollectorScreen(lic: License, onBack: () -> Unit) {
         Button(onClick = { lic.collectorKey = key.trim().ifEmpty { null }; on = lic.collectorKey != null },
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (on) "Saved: ON" else "Turn ON", fontSize = 18.sp) }
         TextButton(onClick = { lic.collectorKey = null; key = ""; on = false }) { Text("Turn OFF", color = Dim) }
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = onTest, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) { Text("Test voice (no payment saved)", fontSize = 16.sp) }
         TextButton(onClick = onBack) { Text("←", color = Dim, fontSize = 22.sp) }
     }
 }
@@ -356,5 +382,23 @@ fun CrashScreen(trace: String, onDone: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Button(onClick = { clip.setText(AnnotatedString(trace)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Copy", fontSize = 18.sp) }
         TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Continue", color = Dim, fontSize = 16.sp) }
+    }
+}
+
+@Composable
+fun WelcomeScreen(error: Boolean, busy: Boolean, onStart: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Bg).padding(24.dp).statusBarsPadding(),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Geba", color = Fg, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(12.dp))
+        Text("If the phone says it, the money is in.", color = Dim, fontSize = 18.sp)
+        Spacer(Modifier.height(40.dp))
+        Button(onClick = onStart, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = BtnBg, contentColor = Bg)) {
+            Text(if (busy) "…" else "የ7 ቀን ነፃ ሙከራ ጀምር", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Start my 7-day free trial. No payment now.", color = Dim, fontSize = 14.sp)
+        if (error) { Spacer(Modifier.height(12.dp)); Text("No internet. Connect and try again.", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
     }
 }

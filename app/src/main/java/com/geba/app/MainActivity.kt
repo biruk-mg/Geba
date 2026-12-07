@@ -26,7 +26,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -35,8 +40,16 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 
-private val Bg = Color(0xFF111318); private val Fg = Color(0xFFF0F0F7)
-private val Dim = Color(0xFFC2C6D6); private val Green = Color(0xFF21E371); private val OnGreen = Color(0xFF003916)
+private var dark by mutableStateOf(false) // light by default: readable in sunlight
+private val Bg: Color get() = if (dark) Color(0xFF111318) else Color(0xFFFFFFFF)
+private val Fg: Color get() = if (dark) Color(0xFFF0F0F7) else Color(0xFF111318)
+private val Dim: Color get() = if (dark) Color(0xFFC2C6D6) else Color(0xFF424754)
+private val Surf1: Color get() = if (dark) Surf1 else Color(0xFFF1F1F8)
+private val Surf2: Color get() = if (dark) Surf2 else Color(0xFFE2E2EA)
+private val BtnBg: Color get() = if (dark) BtnBg else Color(0xFF111318)
+private val WarnBg: Color get() = if (dark) WarnBg else WarnFg
+private val WarnFg: Color get() = if (dark) WarnFg else Color(0xFF432C00)
+private val Green = Color(0xFF21E371); private val OnGreen = Color(0xFF003916)
 
 fun fmt(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else "%.2f".format(d)
 
@@ -48,6 +61,7 @@ class MainActivity : ComponentActivity() {
         if (checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED)
             askSms.launch(Manifest.permission.RECEIVE_SMS)
         val app = application as GebaApp
+        dark = app.license.dark
         setContent { GebaScreen(app) }
     }
 }
@@ -61,13 +75,19 @@ fun GebaScreen(app: GebaApp) {
     var screen by remember { mutableStateOf("trip") }
     val ctx = LocalContext.current
     val lic = app.license
+    val vc = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt() }
     val scope = rememberCoroutineScope()
     var plans by remember { mutableStateOf(listOf<Triple<String, String, Int>>()) }
     var payState by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf("chapa") }
+    var payNumber by remember { mutableStateOf("") }
+    var taps by remember { mutableStateOf(0) }
     var tick by remember { mutableStateOf(0) }
     suspend fun refresh() {
-        withContext(Dispatchers.IO) { runCatching { Api.status(lic.deviceId) } }.onSuccess {
+        withContext(Dispatchers.IO) { runCatching { Api.status(lic.deviceId, vc) } }.onSuccess {
             lic.sync(it.getLong("now"), it.getLong("expiresAt"))
+            lic.setControl(it.optBoolean("blocked"), it.optString("message"), it.optString("updateUrl"))
+            mode = it.optString("mode", "chapa"); payNumber = it.optString("payNumber", "")
             val a = it.getJSONArray("plans")
             plans = (0 until a.length()).map { i -> a.getJSONObject(i).let { p -> Triple(p.getString("id"), p.getString("label"), p.getInt("price")) } }
         }
@@ -91,14 +111,26 @@ fun GebaScreen(app: GebaApp) {
         }
         return
     }
-    val view = if (screen == "checking") "checking" else if (locked) "plans" else screen
+    val view = if (lic.blocked && screen != "collector") "blocked" else if (screen == "checking") "checking" else if (screen == "collector") "collector" else if (locked) "plans" else screen
+    if (view == "blocked") {
+        BlockedScreen(lic.blockMsg, lic.blockUrl, lic.deviceId.take(8),
+            { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(lic.blockUrl))) },
+            { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Api.SUPPORT))) })
+        return
+    }
     if (view == "checking") {
         CheckingScreen(payState, { screen = "plans"; payState = "" }, { screen = "trip" },
             { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Api.SUPPORT))) })
         return
     }
     if (view == "plans") {
-        PlansScreen(plans, locked, { screen = "trip" }) { id ->
+        PlansScreen(plans, locked, mode, payNumber, lic.deviceId.take(8), { screen = "trip" }, { code ->
+            scope.launch {
+                val before = lic.expiresAt; payState = ""; screen = "checking"
+                withContext(Dispatchers.IO) { runCatching { Api.redeem(lic.deviceId, code) } }
+                refresh(); payState = if (lic.expiresAt > before) "ok" else "fail"
+            }
+        }) { id ->
             scope.launch {
                 val before = lic.expiresAt
                 val url = withContext(Dispatchers.IO) { runCatching { Api.pay(lic.deviceId, id) } }.getOrNull()
@@ -113,20 +145,27 @@ fun GebaScreen(app: GebaApp) {
         }
         return
     }
+    if (view == "collector") { CollectorScreen(lic) { screen = "trip" }; return }
     if (view == "today") { TodayScreen(snap) { screen = "trip" }; return }
     Column(Modifier.fillMaxSize().background(Bg).padding(20.dp).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-            Text("This trip", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("This trip", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { taps++; if (taps >= 7) { taps = 0; screen = "collector" } })
+            Row {
+            Button(onClick = { dark = !dark; lic.dark = dark }, modifier = Modifier.heightIn(min = 56.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) { Text(if (dark) "☀" else "☾", fontSize = 20.sp) }
+            Spacer(Modifier.width(8.dp))
             Button(onClick = { screen = "today" }, modifier = Modifier.heightIn(min = 56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282A2F), contentColor = Fg)) {
+                colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) {
                 Text("ዛሬ", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
             }
         }
         if (lic.expiresAt > 0 && !lic.expired() && lic.hoursLeft() < 2) {
             Spacer(Modifier.height(12.dp))
             Button(onClick = { screen = "plans" }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF604100), contentColor = Color(0xFFFFDEAC))) {
+                colors = ButtonDefaults.buttonColors(containerColor = WarnBg, contentColor = WarnFg)) {
                 Text("⏱ Ending soon · tap to extend", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -152,7 +191,7 @@ fun GebaScreen(app: GebaApp) {
         }) { Text("test", color = Dim) }
         Button(onClick = { if (lic.expired()) { lic.lockNow(); tick++ } else app.store.newTrip() },
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE2E2E9), contentColor = Bg)) {
+            colors = ButtonDefaults.buttonColors(containerColor = BtnBg, contentColor = Bg)) {
             Text("አዲስ ጉዞ", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
     }
@@ -168,14 +207,14 @@ fun TodayScreen(snap: Snapshot, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Bg).padding(20.dp).statusBarsPadding().verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = onBack, modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282A2F), contentColor = Fg)) {
+                colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) {
                 Text("←", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(16.dp))
             Text("Today", color = Fg, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(24.dp))
-        Column(Modifier.fillMaxWidth().background(Color(0xFF1A1B21)).padding(20.dp)) {
+        Column(Modifier.fillMaxWidth().background(Surf1).padding(20.dp)) {
             Text("Total received today", color = Dim, fontSize = 14.sp)
             Text("${fmt(todays.sumOf { it.amount })} ብር", color = Fg, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(8.dp))
@@ -203,22 +242,65 @@ fun TodayScreen(snap: Snapshot, onBack: () -> Unit) {
 }
 
 @Composable
-fun PlansScreen(plans: List<Triple<String, String, Int>>, locked: Boolean, onBack: () -> Unit, onPick: (String) -> Unit) {
+fun PlansScreen(plans: List<Triple<String, String, Int>>, locked: Boolean, mode: String, payNumber: String, shortId: String,
+                onBack: () -> Unit, onRedeem: (String) -> Unit, onPick: (String) -> Unit) {
     if (!locked) BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().background(Bg).padding(20.dp).statusBarsPadding(), verticalArrangement = Arrangement.Center) {
+    val clip = LocalClipboardManager.current
+    var code by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().background(Bg).padding(20.dp).statusBarsPadding().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.Center) {
         Text(if (locked) "ጊዜዎ አልቋል" else "Extend", color = Fg, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(24.dp))
         if (plans.isEmpty()) Text("No internet. Connect and wait a moment…", color = Dim, fontSize = 18.sp)
-        plans.forEach { (id, label, price) ->
+        if (mode == "manual") {
+            plans.forEach { (_, label, price) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(label, color = Fg, fontSize = 20.sp); Text("$price ብር", color = Fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            Text("1. Pay to this number (telebirr)", color = Dim, fontSize = 14.sp)
+            Text(payNumber, color = Fg, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+            Button(onClick = { clip.setText(AnnotatedString(payNumber)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) { Text("ቁጥሩን ቅዳ", fontSize = 18.sp) }
+            Spacer(Modifier.height(20.dp))
+            Text("2. Type the transaction number", color = Dim, fontSize = 14.sp)
+            OutlinedTextField(value = code, onValueChange = { code = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Fg, unfocusedTextColor = Fg))
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = { if (code.isNotBlank()) onRedeem(code.trim()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = BtnBg, contentColor = Bg)) { Text("Confirm", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+        } else plans.forEach { (id, label, price) ->
             Button(onClick = { onPick(id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(vertical = 6.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E2025), contentColor = Fg)) {
+                colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text("$price ብር", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
+        Spacer(Modifier.height(16.dp)); Text("ID: $shortId", color = Dim, fontSize = 12.sp)
         if (!locked) TextButton(onClick = onBack) { Text("←", color = Dim, fontSize = 22.sp) }
+    }
+}
+
+@Composable
+fun CollectorScreen(lic: License, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    var key by remember { mutableStateOf(lic.collectorKey ?: "") }
+    var on by remember { mutableStateOf(lic.collectorKey != null) }
+    Column(Modifier.fillMaxSize().background(Bg).padding(20.dp).statusBarsPadding(), verticalArrangement = Arrangement.Center) {
+        Text("Collector phone", color = Fg, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text("Use ONLY on your own phone that receives subscription payments. It sends telebirr receipts to the server and stays silent.", color = Dim, fontSize = 14.sp)
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(value = key, onValueChange = { key = it }, singleLine = true, label = { Text("Collector key") },
+            modifier = Modifier.fillMaxWidth(), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Fg, unfocusedTextColor = Fg))
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = { lic.collectorKey = key.trim().ifEmpty { null }; on = lic.collectorKey != null },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (on) "Saved: ON" else "Turn ON", fontSize = 18.sp) }
+        TextButton(onClick = { lic.collectorKey = null; key = ""; on = false }) { Text("Turn OFF", color = Dim) }
+        TextButton(onClick = onBack) { Text("←", color = Dim, fontSize = 22.sp) }
     }
 }
 
@@ -240,5 +322,19 @@ fun CheckingScreen(state: String, onRetry: () -> Unit, onDone: () -> Unit, onCal
                 Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Try again", fontSize = 18.sp) }
                 TextButton(onClick = onCall) { Text("Call us", color = Dim, fontSize = 18.sp) } }
         }
+    }
+}
+
+@Composable
+fun BlockedScreen(message: String, updateUrl: String, shortId: String, onOpen: () -> Unit, onCall: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Bg).padding(24.dp).statusBarsPadding(),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Geba", color = Fg, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(16.dp))
+        Text(message.ifBlank { "Service paused. Please call us." }, color = Fg, fontSize = 22.sp)
+        Spacer(Modifier.height(24.dp))
+        if (updateUrl.isNotBlank()) Button(onClick = onOpen, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Update", fontSize = 18.sp) }
+        TextButton(onClick = onCall) { Text("Call us", color = Dim, fontSize = 18.sp) }
+        Text("ID: $shortId", color = Dim, fontSize = 14.sp)
     }
 }

@@ -15,6 +15,14 @@ class SmsReceiver : BroadcastReceiver() {
         if (msgs.isEmpty() || msgs[0].originatingAddress?.trim() != "127") return
         val parsed = TelebirrParser.parse(msgs.joinToString("") { it.messageBody ?: "" }) ?: return
         val app = ctx.applicationContext as GebaApp
+        val ckey = app.license.collectorKey
+        if (ckey != null) { // collector phone: forward to server, never announce or lock
+            if (!parsed.txId.startsWith("hash:")) {
+                val pr = goAsync()
+                Thread { try { Api.forward(ckey, parsed) } finally { pr.finish() } }.start()
+            }
+            return
+        }
         if (app.license.locked()) return // plan ended: stay silent
         if (!app.store.add(parsed)) return
 

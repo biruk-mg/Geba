@@ -19,7 +19,7 @@ object TelebirrParser {
         val amount = amountRxs.firstNotNullOfOrNull { it.find(body) }
             ?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull() ?: return null
         val name = nameRx.find(body)?.groupValues?.get(1)?.trim()?.take(40)?.takeIf { it.isNotEmpty() } ?: "Unknown"
-        val tx = txRx.find(body)?.groupValues?.get(1) ?: "h" + body.hashCode()
+        val tx = txRx.find(body)?.groupValues?.get(1) ?: "hash:" + body.hashCode()
         return Parsed(name, amount, tx)
     }
 }

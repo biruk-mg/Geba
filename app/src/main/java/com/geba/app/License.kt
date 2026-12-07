@@ -10,6 +10,16 @@ class License(ctx: Context) {
     val deviceId: String = sp.getString("id", null)
         ?: UUID.randomUUID().toString().also { sp.edit().putString("id", it).apply() }
     val expiresAt get() = sp.getLong("exp", 0)
+    val blocked get() = sp.getBoolean("blk", false)
+    val blockMsg get() = sp.getString("bmsg", "") ?: ""
+    val blockUrl get() = sp.getString("burl", "") ?: ""
+    fun setControl(b: Boolean, msg: String, url: String) { sp.edit().putBoolean("blk", b).putString("bmsg", msg).putString("burl", url).apply() }
+    var dark: Boolean
+        get() = sp.getBoolean("dark", false)
+        set(v) { sp.edit().putBoolean("dark", v).apply() }
+    var collectorKey: String?
+        get() = sp.getString("ckey", null)
+        set(v) { sp.edit().apply { if (v == null) remove("ckey") else putString("ckey", v) }.apply() }
 
     fun sync(serverNow: Long, exp: Long) {
         val e = sp.edit().putLong("exp", exp).putLong("sn", serverNow)
@@ -25,7 +35,7 @@ class License(ctx: Context) {
     }
     fun expired() = expiresAt > 0 && now() >= expiresAt
     /** Locked = never synced, or expired and the trip was ended, or expired for over 2 hours (grace for a trip in progress). */
-    fun locked() = expiresAt == 0L || (expired() && (sp.getBoolean("locked", false) || now() > expiresAt + 2 * 3600_000))
+    fun locked() = blocked || expiresAt == 0L || (expired() && (sp.getBoolean("locked", false) || now() > expiresAt + 2 * 3600_000))
     fun lockNow() { if (expired()) sp.edit().putBoolean("locked", true).apply() }
     fun hoursLeft() = (expiresAt - now()) / 3600_000
 }

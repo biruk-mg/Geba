@@ -5,8 +5,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object Api {
-    const val BASE = "https://YOUR-SERVER.onrender.com"   // <- put your server address here
-    const val SUPPORT = "+251900000000"                     // <- your support phone number
+    const val BASE = "https://geba-server.onrender.com"   // <- put your server address here
+    const val SUPPORT = "+251916289368"                     // <- your support phone number
 
     private fun call(method: String, path: String, body: String? = null): JSONObject {
         val c = URL(BASE + path).openConnection() as HttpURLConnection

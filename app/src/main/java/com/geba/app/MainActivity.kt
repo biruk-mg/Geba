@@ -129,8 +129,12 @@ fun GebaScreen(app: GebaApp) {
         WelcomeScreen(trialErr, trialBusy) {
             scope.launch {
                 trialBusy = true; trialErr = false
-                withContext(Dispatchers.IO) { runCatching { Api.startTrial(lic.deviceId) } }
-                refresh(); trialErr = lic.expiresAt == 0L; trialBusy = false
+                var n = 0
+                while (lic.expiresAt == 0L && n++ < 3) { // the free server may be asleep: try up to 3 times
+                    withContext(Dispatchers.IO) { runCatching { Api.startTrial(lic.deviceId) } }
+                    refresh()
+                }
+                trialErr = lic.expiresAt == 0L; trialBusy = false
             }
         }
         return
@@ -398,7 +402,7 @@ fun WelcomeScreen(error: Boolean, busy: Boolean, onStart: () -> Unit) {
             Text(if (busy) "…" else "የ7 ቀን ነፃ ሙከራ ጀምር", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(12.dp))
-        Text("Start my 7-day free trial. No payment now.", color = Dim, fontSize = 14.sp)
-        if (error) { Spacer(Modifier.height(12.dp)); Text("No internet. Connect and try again.", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+        Text(if (busy) "Connecting… this can take up to a minute." else "Start my 7-day free trial. No payment now.", color = Dim, fontSize = 14.sp)
+        if (error) { Spacer(Modifier.height(12.dp)); Text("Could not reach ${Config.BASE}. Check the internet and try again.", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
     }
 }

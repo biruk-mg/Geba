@@ -11,13 +11,14 @@ android {
         applicationId = "com.geba.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.7"
+        versionCode = 9
+        versionName = "0.9"
     }
     signingConfigs {
         getByName("debug") {
-            storeFile = file("debug.keystore"); storePassword = "oIPZVw73CFYDPQdFyX0s"
-            keyAlias = "geba"; keyPassword = "oIPZVw73CFYDPQdFyX0s"
+            // The key is NOT in the repo. The build workflow writes it from the GitHub secret KEYSTORE_B64 and reads KS_PASS.
+            storeFile = file("geba-release.keystore"); storePassword = System.getenv("KS_PASS")
+            keyAlias = "geba"; keyPassword = System.getenv("KS_PASS")
         }
     }
     compileOptions {
@@ -35,4 +36,5 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 }

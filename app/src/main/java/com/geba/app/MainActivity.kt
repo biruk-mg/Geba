@@ -27,6 +27,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -85,10 +87,12 @@ fun GebaScreen(app: GebaApp) {
     var payNumber by remember { mutableStateOf("") }
     var taps by remember { mutableStateOf(0) }
     var trialBusy by remember { mutableStateOf(false) }
-    var trialErr by remember { mutableStateOf(false) }
+    var trialErr by remember { mutableStateOf("") }
+    var ready by remember { mutableStateOf(false) } // server awake?
     var tick by remember { mutableStateOf(0) }
     suspend fun refresh() {
-        withContext(Dispatchers.IO) { runCatching { Api.status(lic.deviceId, vc) } }.onSuccess { runCatching {
+        val ph = lic.phone ?: return
+        withContext(Dispatchers.IO) { runCatching { Api.status(ph, lic.androidId, vc) } }.onSuccess { runCatching {
             lic.sync(it.getLong("now"), it.getLong("expiresAt"))
             lic.setControl(it.optBoolean("blocked"), it.optString("message"), it.optString("updateUrl"))
             lic.trial = it.optBoolean("trial")
@@ -100,6 +104,19 @@ fun GebaScreen(app: GebaApp) {
     LaunchedEffect(Unit) { while (true) { refresh(); tick++; delay(60_000) } }
     LaunchedEffect(Unit) { while (true) { delay(30_000); tick++ } }
     val locked = tick >= 0 && lic.locked()
+    // Wake the free server early (while the crew types the number or finds the transaction code)
+    val wantWake = lic.phone == null || lic.expiresAt == 0L || screen == "plans" || locked
+    LaunchedEffect(wantWake) {
+        if (wantWake) {
+            ready = false
+            while (!ready) {
+                ready = withContext(Dispatchers.IO) { runCatching { Api.ping() }.getOrDefault(false) }
+                if (!ready) delay(3000)
+            }
+        }
+    }
+    suspend fun waitReady() { var w = 0; while (!ready && w++ < 180) delay(500) } // up to 90 s
+    val idLabel = lic.phone?.let { "…" + it.takeLast(4) } ?: ""
     LaunchedEffect(latest?.id) {
         if (latest != null && System.currentTimeMillis() - latest.time < 5000) {
             flash = latest; delay(3000); flash = null
@@ -116,25 +133,35 @@ fun GebaScreen(app: GebaApp) {
         }
         return
     }
-    val view = if (lic.blocked && screen != "collector") "blocked" else if (screen == "checking") "checking" else if (screen == "collector") "collector" else if (lic.expiresAt == 0L) "welcome" else if (locked) "plans" else screen
+    val view = if (lic.blocked && screen != "collector") "blocked" else if (screen == "checking") "checking" else if (screen == "collector") "collector" else if (lic.phone == null || lic.expiresAt == 0L) "welcome" else if (locked) "plans" else screen
     val trace = crash
     if (trace != null) { CrashScreen(trace) { crashPrefs.edit().remove("trace").apply(); crash = null }; return }
     if (view == "blocked") {
-        BlockedScreen(lic.blockMsg, lic.blockUrl, lic.deviceId.take(8),
+        BlockedScreen(lic.blockMsg, lic.blockUrl, idLabel,
             { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(lic.blockUrl))) },
             { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Api.SUPPORT))) })
         return
     }
     if (view == "welcome") {
-        WelcomeScreen(trialErr, trialBusy) {
+        WelcomeScreen(lic.phone?.let { "0" + it.drop(3) } ?: "", trialErr, trialBusy, ready,
+            { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Api.SUPPORT))) }) { p ->
             scope.launch {
-                trialBusy = true; trialErr = false
+                trialBusy = true; trialErr = ""
+                waitReady() // the server may still be waking up; continue by itself when it answers
+                var code: Int? = null
                 var n = 0
-                while (lic.expiresAt == 0L && n++ < 3) { // the free server may be asleep: try up to 3 times
-                    withContext(Dispatchers.IO) { runCatching { Api.startTrial(lic.deviceId) } }
-                    refresh()
+                while (n++ < 3) { // try up to 3 times
+                    code = withContext(Dispatchers.IO) { runCatching { Api.startTrial(p, lic.androidId) }.getOrNull() }
+                    if (code != null && code < 500) break
                 }
-                trialErr = lic.expiresAt == 0L; trialBusy = false
+                if (code == 200) { lic.phone = p; refresh() }
+                trialErr = when {
+                    code == 200 && lic.expiresAt > 0L -> ""
+                    code == 409 -> "used"
+                    code == 403 -> "blocked"
+                    else -> "net"
+                }
+                trialBusy = false
             }
         }
         return
@@ -145,16 +172,20 @@ fun GebaScreen(app: GebaApp) {
         return
     }
     if (view == "plans") {
-        PlansScreen(plans, locked, mode, payNumber, lic.deviceId.take(8), { screen = "trip" }, { code ->
+        PlansScreen(plans, locked, mode, payNumber, idLabel, ready, { screen = "trip" }, { code ->
             scope.launch {
+                val ph = lic.phone ?: return@launch
                 val before = lic.expiresAt; payState = ""; screen = "checking"
-                withContext(Dispatchers.IO) { runCatching { Api.redeem(lic.deviceId, code) } }
+                waitReady()
+                withContext(Dispatchers.IO) { runCatching { Api.redeem(ph, code) } }
                 refresh(); payState = if (lic.expiresAt > before) "ok" else "fail"
             }
         }) { id ->
             scope.launch {
+                val ph = lic.phone ?: return@launch
                 val before = lic.expiresAt
-                val url = withContext(Dispatchers.IO) { runCatching { Api.pay(lic.deviceId, id) } }.getOrNull()
+                waitReady()
+                val url = withContext(Dispatchers.IO) { runCatching { Api.pay(ph, id) } }.getOrNull()
                 payState = ""; screen = "checking"
                 if (url == null) { payState = "fail" } else {
                     ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -273,7 +304,7 @@ fun TodayScreen(snap: Snapshot, onBack: () -> Unit) {
 }
 
 @Composable
-fun PlansScreen(plans: List<Triple<String, String, Int>>, locked: Boolean, mode: String, payNumber: String, shortId: String,
+fun PlansScreen(plans: List<Triple<String, String, Int>>, locked: Boolean, mode: String, payNumber: String, shortId: String, ready: Boolean,
                 onBack: () -> Unit, onRedeem: (String) -> Unit, onPick: (String) -> Unit) {
     if (!locked) BackHandler(onBack = onBack)
     val clip = LocalClipboardManager.current
@@ -310,7 +341,7 @@ fun PlansScreen(plans: List<Triple<String, String, Int>>, locked: Boolean, mode:
                 }
             }
         }
-        Spacer(Modifier.height(16.dp)); Text("ID: $shortId", color = Dim, fontSize = 12.sp)
+        Spacer(Modifier.height(16.dp)); Text((if (ready) "Ready ✓" else "Connecting… please wait") + "   ·   $shortId", color = Dim, fontSize = 12.sp)
         if (!locked) TextButton(onClick = onBack) { Text("←", color = Dim, fontSize = 22.sp) }
     }
 }
@@ -390,19 +421,49 @@ fun CrashScreen(trace: String, onDone: () -> Unit) {
 }
 
 @Composable
-fun WelcomeScreen(error: Boolean, busy: Boolean, onStart: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Bg).padding(24.dp).statusBarsPadding(),
+fun WelcomeScreen(phoneInit: String, error: String, busy: Boolean, ready: Boolean, onCall: () -> Unit, onStart: (String) -> Unit) {
+    var text by remember { mutableStateOf(phoneInit) }
+    var confirming by remember { mutableStateOf(false) }
+    val norm = Api.normPhone(text)
+    Column(Modifier.fillMaxSize().background(Bg).padding(24.dp).statusBarsPadding().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Geba", color = Fg, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(12.dp))
         Text("If the phone says it, the money is in.", color = Dim, fontSize = 18.sp)
-        Spacer(Modifier.height(40.dp))
-        Button(onClick = onStart, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = BtnBg, contentColor = Bg)) {
-            Text(if (busy) "…" else "የ7 ቀን ነፃ ሙከራ ጀምር", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(32.dp))
+        OutlinedTextField(value = text, onValueChange = { text = it.filter { c -> c.isDigit() || c == '+' }.take(14); confirming = false },
+            singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+            label = { Text("የቴሌብር ቁጥርዎ · Your telebirr number") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Fg, unfocusedTextColor = Fg))
+        Spacer(Modifier.height(4.dp))
+        Text(if (ready) "Ready ✓" else "Connecting…", color = Dim, fontSize = 13.sp)
+        Spacer(Modifier.height(20.dp))
+        if (confirming && norm != null && !busy) {
+            Text("Is this number right?", color = Dim, fontSize = 14.sp)
+            Text("0" + norm.drop(3), color = Fg, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = { onStart(norm) }, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = BtnBg, contentColor = Bg)) {
+                Text("አዎ · Yes, start free trial", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
+            TextButton(onClick = { confirming = false }) { Text("Change number", color = Dim, fontSize = 16.sp) }
+        } else {
+            Button(onClick = { confirming = true }, enabled = norm != null && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = BtnBg, contentColor = Bg)) {
+                Text(if (busy) "…" else "የ7 ቀን ነፃ ሙከራ ጀምር", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(if (busy) "Connecting… this can take up to a minute." else "Start my 7-day free trial. No payment now.", color = Dim, fontSize = 14.sp)
         }
-        Spacer(Modifier.height(12.dp))
-        Text(if (busy) "Connecting… this can take up to a minute." else "Start my 7-day free trial. No payment now.", color = Dim, fontSize = 14.sp)
-        if (error) { Spacer(Modifier.height(12.dp)); Text("Could not reach ${Config.BASE}. Check the internet and try again.", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+        if (error.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text(when (error) {
+                "used" -> "This phone already used its free trial with another number. Please call us."
+                "blocked" -> "This number can't be used on this phone right now. Please call us."
+                else -> "Could not reach ${Config.BASE}. Check the internet and try again."
+            }, color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            if (error != "net") TextButton(onClick = onCall) { Text("Call us", color = Dim, fontSize = 18.sp) }
+        }
     }
 }

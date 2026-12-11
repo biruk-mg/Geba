@@ -16,10 +16,10 @@ class SmsReceiver : BroadcastReceiver() {
         val parsed = TelebirrParser.parse(msgs.joinToString("") { it.messageBody ?: "" }) ?: return
         val app = ctx.applicationContext as GebaApp
         val ckey = app.license.collectorKey
-        if (ckey != null) { // collector phone: forward to server, never announce or lock
+        if (ckey != null) { // collector phone: save first, send when the server answers; never announce or lock
             if (!parsed.txId.startsWith("hash:")) {
-                val pr = goAsync()
-                Thread { try { Api.forward(ckey, parsed) } finally { pr.finish() } }.start()
+                PaymentQueue.add(ctx.applicationContext, parsed)
+                PaymentQueue.schedule(ctx.applicationContext)
             }
             return
         }

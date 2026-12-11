@@ -2,13 +2,22 @@ package com.geba.app
 
 import android.content.Context
 import android.os.SystemClock
+import android.provider.Settings
 import java.util.UUID
 
 /** Access timer. Time is anchored to the server clock so changing the phone clock doesn't help. */
 class License(ctx: Context) {
     private val sp = ctx.getSharedPreferences("lic", Context.MODE_PRIVATE)
-    val deviceId: String = sp.getString("id", null)
-        ?: UUID.randomUUID().toString().also { sp.edit().putString("id", it).apply() }
+    /** Android's own phone ID: the same after a reinstall (changes only on factory reset or if the signing key changes). */
+    val androidId: String = sp.getString("aid", null) ?: run {
+        val s = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID)
+        val id = if (s.isNullOrBlank() || s == "9774d56d682e549c") UUID.randomUUID().toString() else s
+        sp.edit().putString("aid", id).apply(); id
+    }
+    /** The crew's telebirr number (2519xxxxxxxx). Set once the trial starts or is restored. */
+    var phone: String?
+        get() = sp.getString("phone", null)
+        set(v) { sp.edit().apply { if (v == null) remove("phone") else putString("phone", v) }.apply() }
     val expiresAt get() = sp.getLong("exp", 0)
     val blocked get() = sp.getBoolean("blk", false)
     val blockMsg get() = sp.getString("bmsg", "") ?: ""

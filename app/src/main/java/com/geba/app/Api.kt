@@ -8,6 +8,24 @@ object Api {
     val BASE = Config.BASE
     val SUPPORT = Config.SUPPORT
 
+    /** 0912345678, 912345678, +251912345678 -> 251912345678. Returns null if it is not an Ethiopian mobile number. */
+    fun normPhone(s: String): String? {
+        val d = s.filter { it.isDigit() }
+        val p = when {
+            d.length == 10 && (d.startsWith("09") || d.startsWith("07")) -> "251" + d.drop(1)
+            d.length == 9 && (d.startsWith("9") || d.startsWith("7")) -> "251$d"
+            else -> d
+        }
+        return if (Regex("^251[79]\\d{8}$").matches(p)) p else null
+    }
+
+    /** Wakes the free server. A sleeping server answers after up to a minute. */
+    fun ping(): Boolean {
+        val c = URL(BASE + "/").openConnection() as HttpURLConnection
+        c.connectTimeout = 10000; c.readTimeout = 70000
+        return try { c.responseCode == 200 } finally { c.disconnect() }
+    }
+
     private fun call(method: String, path: String, body: String? = null): JSONObject {
         val c = URL(BASE + path).openConnection() as HttpURLConnection
         c.requestMethod = method; c.connectTimeout = 30000; c.readTimeout = 90000 // free hosting can wake slowly
@@ -26,17 +44,13 @@ object Api {
         c.outputStream.use { it.write(body.toString().toByteArray()) }
         return c.responseCode
     }
-    fun startTrial(id: String) = post("/trial", JSONObject().put("deviceId", id))
-    fun redeem(id: String, tx: String) = post("/redeem", JSONObject().put("deviceId", id).put("tx", tx))
-    /** Collector phone only: send a received payment to the server (retries 3 times). */
-    fun forward(key: String, p: Parsed) {
-        repeat(3) {
-            val ok = runCatching { post("/collector/payment", JSONObject().put("tx", p.txId).put("amount", p.amount).put("name", p.name), key) }.getOrNull()
-            if (ok == 200) return
-            Thread.sleep(3000)
-        }
-    }
-    fun status(id: String, v: Int) = call("GET", "/status/$id?v=$v")
-    fun pay(id: String, plan: String) =
-        call("POST", "/pay", JSONObject().put("deviceId", id).put("plan", plan).toString()).getString("url")
+    /** Returns the HTTP code: 200 ok, 409 this phone already used a trial, 403 blocked / too many phones. */
+    fun startTrial(phone: String, androidId: String) = post("/trial", JSONObject().put("phone", phone).put("deviceId", androidId))
+    fun redeem(phone: String, tx: String) = post("/redeem", JSONObject().put("phone", phone).put("tx", tx))
+    /** Collector phone only. One attempt; PaymentQueue keeps retrying. */
+    fun forwardOnce(key: String, tx: String, amount: Double, name: String) =
+        post("/collector/payment", JSONObject().put("tx", tx).put("amount", amount).put("name", name), key)
+    fun status(phone: String, androidId: String, v: Int) = call("GET", "/status?p=$phone&d=$androidId&v=$v")
+    fun pay(phone: String, plan: String) =
+        call("POST", "/pay", JSONObject().put("phone", phone).put("plan", plan).toString()).getString("url")
 }

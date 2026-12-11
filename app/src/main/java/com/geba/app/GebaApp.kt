@@ -17,5 +17,6 @@ class GebaApp : Application() {
         store = TripStore(this)
         speaker = Speaker(this)
         license = License(this)
+        if (license.collectorKey != null) PaymentQueue.schedule(this, periodic = true) // resend anything still waiting
     }
 }

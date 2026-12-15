@@ -45,16 +45,19 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 
-private var dark by mutableStateOf(false) // light by default: readable in sunlight
-private val Bg: Color get() = if (dark) Color(0xFF111318) else Color(0xFFFFFFFF)
-private val Fg: Color get() = if (dark) Color(0xFFF0F0F7) else Color(0xFF111318)
-private val Dim: Color get() = if (dark) Color(0xFFC2C6D6) else Color(0xFF424754)
-private val Surf1: Color get() = if (dark) Color(0xFF1A1B21) else Color(0xFFF1F1F8)
-private val Surf2: Color get() = if (dark) Color(0xFF282A2F) else Color(0xFFE2E2EA)
-private val BtnBg: Color get() = if (dark) Color(0xFFE2E2E9) else Color(0xFF111318)
-private val WarnBg: Color get() = if (dark) Color(0xFF604100) else Color(0xFFFFDEAC)
-private val WarnFg: Color get() = if (dark) Color(0xFFFFDEAC) else Color(0xFF432C00)
-private val Green = Color(0xFF21E371); private val OnGreen = Color(0xFF003916)
+internal var dark by mutableStateOf(false) // light by default: readable in sunlight
+internal var resumes by mutableStateOf(0) // goes up every time the app comes back to the screen
+internal val Bg: Color get() = if (dark) Color(0xFF111318) else Color(0xFFFFFFFF)
+internal val Fg: Color get() = if (dark) Color(0xFFF0F0F7) else Color(0xFF111318)
+internal val Dim: Color get() = if (dark) Color(0xFFC2C6D6) else Color(0xFF424754)
+internal val Surf1: Color get() = if (dark) Color(0xFF1A1B21) else Color(0xFFF1F1F8)
+internal val Surf2: Color get() = if (dark) Color(0xFF282A2F) else Color(0xFFE2E2EA)
+internal val BtnBg: Color get() = if (dark) Color(0xFFE2E2E9) else Color(0xFF111318)
+internal val WarnBg: Color get() = if (dark) Color(0xFF604100) else Color(0xFFFFDEAC)
+internal val WarnFg: Color get() = if (dark) Color(0xFFFFDEAC) else Color(0xFF432C00)
+internal val CardG: Color get() = if (dark) Color(0xFF12301F) else Color(0xFFDDF6E6)   // green bento cards
+internal val CardGFg: Color get() = if (dark) Color(0xFFD7F5E1) else Color(0xFF0B3D20)
+internal val Green = Color(0xFF21E371); internal val OnGreen = Color(0xFF003916)
 
 fun fmt(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else "%.2f".format(d)
 
@@ -81,6 +84,9 @@ class MainActivity : ComponentActivity() {
         dark = app.license.dark
         setContent { GebaScreen(app) }
     }
+
+    override fun onResume() { super.onResume(); resumes++; BubbleOverlay.setAppOpen(true); BubbleOverlay.sync(this) }
+    override fun onPause() { super.onPause(); BubbleOverlay.setAppOpen(false) }
 }
 
 @Composable
@@ -161,9 +167,9 @@ fun GebaScreen(app: GebaApp) {
     if (f != null) {
         Column(Modifier.fillMaxSize().background(Green).padding(24.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("ገብቷል", color = OnGreen, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(t("ገብቷል", "Received"), color = OnGreen, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Text("✓", color = OnGreen, fontSize = 96.sp, fontWeight = FontWeight.Bold)
-            Text("${fmt(f.amount)} ብር", color = OnGreen, fontSize = 64.sp, fontWeight = FontWeight.ExtraBold)
+            Text("${fmt(f.amount)} ${cur()}", color = OnGreen, fontSize = 64.sp, fontWeight = FontWeight.ExtraBold)
             Text(f.name, color = OnGreen, fontSize = 30.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         return
@@ -237,106 +243,131 @@ fun GebaScreen(app: GebaApp) {
         return
     }
     if (view == "collector") { CollectorScreen(lic, { app.speaker.payment("Test", 20.0) }) { screen = "trip" }; return }
-    if (view == "today") { TodayScreen(snap) { screen = "trip" }; return }
+    if (view == "today") { TodayScreen(snap, app) { screen = "trip" }; return }
+    if (view == "report") { ReportScreen(app) { screen = "trip" }; return }
+    if (view == "settings") { SettingsScreen(app) { screen = "trip" }; return }
+    if (view == "check") { CheckScreen(snap) { screen = "trip" }; return }
+
+    val total = trip.sumOf { it.amount }
+    val eq = Equb.state(app.store, app.goal)
+    val navColors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)
     Column(Modifier.fillMaxSize().background(Bg).padding(20.dp).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("This trip", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(t("ይህ ጉዞ", "This trip"), color = Fg, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable { taps++; if (taps >= 7) { taps = 0; screen = "collector" } })
             Row {
-            Button(onClick = { dark = !dark; lic.dark = dark }, modifier = Modifier.heightIn(min = 56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) { Text(if (dark) "☀" else "☾", fontSize = 20.sp) }
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = { screen = "today" }, modifier = Modifier.heightIn(min = 56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) {
-                Text("ዛሬ", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Button(onClick = { Lang.set(!Lang.am) }, modifier = Modifier.heightIn(min = 48.dp), colors = navColors, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Text(if (Lang.am) "EN" else "አማ", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { dark = !dark; lic.dark = dark }, modifier = Modifier.heightIn(min = 48.dp), colors = navColors, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Text(if (dark) "☀" else "☾", fontSize = 18.sp)
+                }
             }
-            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(onClick = { screen = "today" }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), colors = navColors, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(t("ዛሬ", "Today"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+            Button(onClick = { screen = "report" }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), colors = navColors, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(t("ሪፖርት", "Report"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+            Button(onClick = { screen = "check" }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), colors = navColors, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(t("🔍 ፈልግ", "🔍 Check"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+            Button(onClick = { screen = "settings" }, modifier = Modifier.heightIn(min = 48.dp), colors = navColors, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("⚙", fontSize = 18.sp) }
         }
         if (lic.expiresAt > 0 && !lic.expired()) {
             val d = lic.daysLeft()
-            Spacer(Modifier.height(4.dp))
-            Text((if (lic.trial) "Free trial" else "Plan") + " · $d " + (if (d == 1L) "day" else "days") + " left", color = Dim, fontSize = 14.sp)
+            Spacer(Modifier.height(6.dp))
+            Text((if (lic.trial) t("ነፃ ሙከራ", "Free trial") else t("ጥቅል", "Plan")) + " · $d " + t("ቀን ቀርቷል", if (d == 1L) "day left" else "days left"), color = Dim, fontSize = 14.sp)
         }
         if (lic.expiresAt > 0 && !lic.expired() && lic.hoursLeft() < 2) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             Button(onClick = { screen = "plans" }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = WarnBg, contentColor = WarnFg)) {
-                Text("⏱ Ending soon · tap to extend", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(t("⏱ ሊያልቅ ነው · ለማራዘም ይንኩ", "⏱ Ending soon · tap to extend"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        Spacer(Modifier.height(24.dp))
-        Text("Paid", color = Dim, fontSize = 14.sp)
-        Text("${trip.size}", color = Fg, fontSize = 72.sp, fontWeight = FontWeight.ExtraBold)
-        Text("${fmt(trip.sumOf { it.amount })} ብር", color = Fg, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(16.dp))
-        if (trip.isEmpty()) Text("በመጠበቅ ላይ", color = Dim, fontSize = 18.sp)
-        trip.takeLast(4).reversed().forEach {
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(it.name, color = Fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it.time)), color = Dim, fontSize = 14.sp)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Tile(Modifier.weight(1f)) {
+                    Text(t("የከፈሉ", "Paid"), color = Dim, fontSize = 13.sp)
+                    Text("${trip.size}", color = Fg, fontSize = 52.sp, fontWeight = FontWeight.ExtraBold)
                 }
-                Text("${fmt(it.amount)} ብር", color = Fg, fontSize = 24.sp, fontWeight = FontWeight.Bold, softWrap = false)
+                Tile(Modifier.weight(1f).clickable {
+                    app.speaker.speakLocalized("${AmharicNumber.words(trip.size.toLong())} ተሳፋሪ፣ ${AmharicNumber.birr(total)}", "${trip.size} passengers, ${Stats.money(total)} birr")
+                }) {
+                    Text(t("ጠቅላላ 🔊", "Total 🔊"), color = Dim, fontSize = 13.sp)
+                    Text(fmt(total), color = Fg, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold, softWrap = false)
+                    Text(cur(), color = Dim, fontSize = 16.sp)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (eq != null) GoalTile(eq, app.goal.period, Modifier.fillMaxWidth()) { screen = "settings" }
+            else Tile(Modifier.fillMaxWidth().clickable { screen = "settings" }) {
+                Text(t("＋ ዕቁብ ወይም ግብ ያዘጋጁ", "＋ Set an equb or goal"), color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(t("ክፍያ ሲገባ ክቡ ይሞላል", "The ring fills as payments arrive"), color = Dim, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+            if (trip.isEmpty()) Text(t("በመጠበቅ ላይ", "Waiting for payments"), color = Dim, fontSize = 18.sp)
+            else Text(t("ተሳፋሪዎች", "Passengers"), color = Dim, fontSize = 14.sp)
+            Spacer(Modifier.height(8.dp))
+            trip.mapIndexed { i, p -> (i + 1) to p }.reversed().chunked(2).forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { (n, p) -> PassengerTile(n, p, Modifier.weight(1f)) }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
             }
         }
-        Spacer(Modifier.weight(1f))
         if (lic.trial && lic.expiresAt > 0 && !lic.expired()) {
             val wk = plans.firstOrNull { it.first == "week" } ?: plans.firstOrNull()
             if (wk != null) {
-                Button(onClick = { screen = "plans" }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(bottom = 8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) {
-                    Text("★ Recommended: ${wk.second} · ${wk.third} ብር — tap to pay", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Button(onClick = { screen = "plans" }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 8.dp, bottom = 8.dp), colors = navColors) {
+                    Text(t("★ ይመከራል: ${planLabel(wk.first, wk.second)} · ${wk.third} ብር — ለመክፈል ይንኩ", "★ Recommended: ${planLabel(wk.first, wk.second)} · ${wk.third} birr — tap to pay"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
+        Spacer(Modifier.height(8.dp))
         Button(onClick = { if (lic.expired()) { lic.lockNow(); tick++ } else app.store.newTrip() },
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             colors = ButtonDefaults.buttonColors(containerColor = BtnBg, contentColor = Bg)) {
-            Text("አዲስ ጉዞ", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(t("አዲስ ጉዞ", "New trip"), fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
+private class TripData(val n: Int, val seats: Int, val total: Double, val last: Long)
+
 @Composable
-fun TodayScreen(snap: Snapshot, onBack: () -> Unit) {
+fun TodayScreen(snap: Snapshot, app: GebaApp, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
-    val day = SimpleDateFormat("yyyyMMdd", Locale.getDefault())
+    val day = SimpleDateFormat("yyyyMMdd", Locale.US)
     val today = day.format(Date())
     val todays = snap.payments.filter { day.format(Date(it.time)) == today }
     val trips = todays.groupBy { it.trip }.entries.sortedByDescending { it.key }
+    val total = todays.sumOf { it.amount }
+    val data = trips.mapIndexed { i, e -> TripData(trips.size - i, e.value.size, e.value.sumOf { it.amount }, e.value.maxOf { it.time }) }
     Column(Modifier.fillMaxSize().background(Bg).padding(20.dp).statusBarsPadding().verticalScroll(rememberScrollState())) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = onBack, modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) {
-                Text("←", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.width(16.dp))
-            Text("Today", color = Fg, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        TopBar(t("ዛሬ", "Today"), onBack) {
+            Button(onClick = {
+                app.speaker.speakLocalized("ዛሬ ${AmharicNumber.words(trips.size.toLong())} ጉዞ፣ ${AmharicNumber.birr(total)}", "Today ${trips.size} trips, ${Stats.money(total)} birr")
+            }, modifier = Modifier.heightIn(min = 56.dp), colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) { Text("🔊", fontSize = 20.sp) }
         }
         Spacer(Modifier.height(24.dp))
-        Column(Modifier.fillMaxWidth().background(Surf1).padding(20.dp)) {
-            Text("Total received today", color = Dim, fontSize = 14.sp)
-            Text("${fmt(todays.sumOf { it.amount })} ብር", color = Fg, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold)
+        Tile(Modifier.fillMaxWidth()) {
+            Text(t("ዛሬ የተቀበሉት ጠቅላላ", "Total received today"), color = Dim, fontSize = 14.sp)
+            Text("${fmt(total)} ${cur()}", color = Fg, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Trips", color = Dim, fontSize = 16.sp)
+                Text(t("ጉዞዎች", "Trips"), color = Dim, fontSize = 16.sp)
                 Text("${trips.size}", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
         }
         Spacer(Modifier.height(24.dp))
-        Text("TRIPS", color = Dim, fontSize = 14.sp)
-        if (trips.isEmpty()) Text("—", color = Dim, fontSize = 18.sp)
-        trips.forEachIndexed { i, e ->
-            val last = e.value.maxOf { it.time }
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("Trip ${trips.size - i}", color = Fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text("${e.value.size} paid · " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(last)),
-                        color = Dim, fontSize = 14.sp)
-                }
-                Text("${fmt(e.value.sumOf { it.amount })} ብር", color = Fg, fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold, softWrap = false)
+        Text(t("ጉዞዎች", "TRIPS"), color = Dim, fontSize = 14.sp)
+        Spacer(Modifier.height(8.dp))
+        if (data.isEmpty()) Text("—", color = Dim, fontSize = 18.sp)
+        data.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { TripTile(it.n, it.seats, it.total, it.last, Modifier.weight(1f)) }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -350,37 +381,38 @@ fun PlansScreen(plans: List<Triple<String, String, Int>>, locked: Boolean, mode:
     var code by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().background(Bg).padding(20.dp).statusBarsPadding().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center) {
-        Text(if (locked) "ጊዜዎ አልቋል" else "Extend", color = Fg, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+        Text(if (locked) t("ጊዜዎ አልቋል", "Your time is up") else t("ያራዝሙ", "Extend"), color = Fg, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(24.dp))
-        if (plans.isEmpty()) Text("No internet. Connect and wait a moment…", color = Dim, fontSize = 18.sp)
+        if (plans.isEmpty()) Text(t("ኢንተርኔት የለም። ያገናኙና ጥቂት ይጠብቁ…", "No internet. Connect and wait a moment…"), color = Dim, fontSize = 18.sp)
         if (mode == "manual") {
             plans.forEach { (pid, label, price) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(if (pid == "week") "★ $label" else label, color = Fg, fontSize = 20.sp); Text("$price ብር", color = Fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text(if (pid == "week") "★ " + planLabel(pid, label) else planLabel(pid, label), color = Fg, fontSize = 20.sp); Text("$price ${cur()}", color = Fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Spacer(Modifier.height(20.dp))
-            Text("1. Pay to this number (telebirr)", color = Dim, fontSize = 14.sp)
+            Text(t("1. በቴሌብር ወደዚህ ቁጥር ይክፈሉ", "1. Pay to this number (telebirr)"), color = Dim, fontSize = 14.sp)
             Text(payNumber, color = Fg, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
             Button(onClick = { clip.setText(AnnotatedString(payNumber)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) { Text("ቁጥሩን ቅዳ", fontSize = 18.sp) }
+                colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) { Text(t("ቁጥሩን ቅዳ", "Copy the number"), fontSize = 18.sp) }
             Spacer(Modifier.height(20.dp))
-            Text("2. Type the transaction number", color = Dim, fontSize = 14.sp)
+            Text(t("2. የግብይት ቁጥሩን ይጻፉ", "2. Type the transaction number"), color = Dim, fontSize = 14.sp)
+            Text(t("ከከፈሉ በኋላ ወደዚህ ሲመለሱ ቁጥሩ በራሱ ይላካል።", "After you pay, come back here: the number is sent by itself."), color = Dim, fontSize = 13.sp)
             OutlinedTextField(value = code, onValueChange = { code = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Fg, unfocusedTextColor = Fg))
             Spacer(Modifier.height(12.dp))
             Button(onClick = { if (code.isNotBlank()) onRedeem(code.trim()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BtnBg, contentColor = Bg)) { Text("Confirm", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                colors = ButtonDefaults.buttonColors(containerColor = BtnBg, contentColor = Bg)) { Text(t("አረጋግጥ", "Confirm"), fontSize = 18.sp, fontWeight = FontWeight.Bold) }
         } else plans.forEach { (id, label, price) ->
             Button(onClick = { onPick(id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(vertical = 6.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Surf2, contentColor = Fg)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (id == "week") "★ $label" else label, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("$price ብር", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (id == "week") "★ " + planLabel(id, label) else planLabel(id, label), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("$price ${cur()}", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
-        Spacer(Modifier.height(16.dp)); Text((if (ready) "Ready ✓" else "Connecting… please wait") + "   ·   $shortId", color = Dim, fontSize = 12.sp)
+        Spacer(Modifier.height(16.dp)); Text((if (ready) t("ዝግጁ ✓", "Ready ✓") else t("በመገናኘት ላይ… እባክዎ ይጠብቁ", "Connecting… please wait")) + "   ·   $shortId", color = Dim, fontSize = 12.sp)
         if (!locked) TextButton(onClick = onBack) { Text("←", color = Dim, fontSize = 22.sp) }
     }
 }
@@ -415,16 +447,16 @@ fun CheckingScreen(state: String, onRetry: () -> Unit, onDone: () -> Unit, onCal
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         when (state) {
             "" -> { CircularProgressIndicator(color = Fg); Spacer(Modifier.height(24.dp))
-                Text("Checking your payment", color = Fg, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
+                Text(t("ክፍያዎን በማረጋገጥ ላይ…", "Checking your payment"), color = Fg, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
             "ok" -> { Text("✓", color = OnGreen, fontSize = 96.sp, fontWeight = FontWeight.Bold)
-                Text("Active", color = OnGreen, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+                Text(t("ተከፍቷል", "Active"), color = OnGreen, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.height(24.dp))
                 Button(onClick = onDone, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = OnGreen, contentColor = Green)) { Text("Start", fontSize = 18.sp) } }
-            else -> { Text("Payment not found yet", color = Fg, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    colors = ButtonDefaults.buttonColors(containerColor = OnGreen, contentColor = Green)) { Text(t("ጀምር", "Start"), fontSize = 18.sp) } }
+            else -> { Text(t("ክፍያው ገና አልተገኘም", "Payment not found yet"), color = Fg, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(24.dp))
-                Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Try again", fontSize = 18.sp) }
-                TextButton(onClick = onCall) { Text("Call us", color = Dim, fontSize = 18.sp) } }
+                Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text(t("እንደገና ሞክር", "Try again"), fontSize = 18.sp) }
+                TextButton(onClick = onCall) { Text(t("ይደውሉልን", "Call us"), color = Dim, fontSize = 18.sp) } }
         }
     }
 }
@@ -435,10 +467,10 @@ fun BlockedScreen(message: String, updateUrl: String, shortId: String, onOpen: (
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Geba", color = Fg, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(16.dp))
-        Text(message.ifBlank { "Service paused. Please call us." }, color = Fg, fontSize = 22.sp)
+        Text(message.ifBlank { t("አገልግሎቱ ለጊዜው ቆሟል። እባክዎ ይደውሉልን።", "Service paused. Please call us.") }, color = Fg, fontSize = 22.sp)
         Spacer(Modifier.height(24.dp))
-        if (updateUrl.isNotBlank()) Button(onClick = onOpen, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Update", fontSize = 18.sp) }
-        TextButton(onClick = onCall) { Text("Call us", color = Dim, fontSize = 18.sp) }
+        if (updateUrl.isNotBlank()) Button(onClick = onOpen, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text(t("አዘምን", "Update"), fontSize = 18.sp) }
+        TextButton(onClick = onCall) { Text(t("ይደውሉልን", "Call us"), color = Dim, fontSize = 18.sp) }
         Text("ID: $shortId", color = Dim, fontSize = 14.sp)
     }
 }
@@ -466,43 +498,46 @@ fun WelcomeScreen(phoneInit: String, error: String, busy: Boolean, ready: Boolea
     val norm = Api.normPhone(text)
     Column(Modifier.fillMaxSize().background(Bg).padding(24.dp).statusBarsPadding().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { Lang.set(!Lang.am) }) { Text(if (Lang.am) "English" else "አማርኛ", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+        }
         Text("Geba", color = Fg, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(12.dp))
-        Text("If the phone says it, the money is in.", color = Dim, fontSize = 18.sp)
+        Text(t("ስልኩ «ገብቷል» ካለ፣ ገንዘቡ ገብቷል።", "If the phone says it, the money is in."), color = Dim, fontSize = 18.sp)
         Spacer(Modifier.height(32.dp))
         OutlinedTextField(value = text, onValueChange = { text = it.filter { c -> c.isDigit() || c == '+' }.take(14); confirming = false },
             singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
-            label = { Text("የቴሌብር ቁጥርዎ · Your telebirr number") },
+            label = { Text(t("የቴሌብር ቁጥርዎ", "Your telebirr number")) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Fg, unfocusedTextColor = Fg))
         Spacer(Modifier.height(4.dp))
-        Text(if (ready) "Ready ✓" else "Connecting…", color = Dim, fontSize = 13.sp)
+        Text(if (ready) t("ዝግጁ ✓", "Ready ✓") else t("በመገናኘት ላይ…", "Connecting…"), color = Dim, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
         if (confirming && norm != null && !busy) {
-            Text("Is this number right?", color = Dim, fontSize = 14.sp)
+            Text(t("ቁጥሩ ትክክል ነው?", "Is this number right?"), color = Dim, fontSize = 14.sp)
             Text("0" + norm.drop(3), color = Fg, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(12.dp))
             Button(onClick = { onStart(norm) }, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = BtnBg, contentColor = Bg)) {
-                Text("አዎ · Yes, start free trial", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(t("አዎ፣ ነፃ ሙከራውን ጀምር", "Yes, start free trial"), fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
-            TextButton(onClick = { confirming = false }) { Text("Change number", color = Dim, fontSize = 16.sp) }
+            TextButton(onClick = { confirming = false }) { Text(t("ቁጥር ቀይር", "Change number"), color = Dim, fontSize = 16.sp) }
         } else {
             Button(onClick = { confirming = true }, enabled = norm != null && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = BtnBg, contentColor = Bg)) {
-                Text(if (busy) "…" else "የ7 ቀን ነፃ ሙከራ ጀምር", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(if (busy) "…" else t("የ7 ቀን ነፃ ሙከራ ጀምር", "Start 7-day free trial"), fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(12.dp))
-            Text(if (busy) "Connecting… this can take up to a minute." else "Start my 7-day free trial. No payment now.", color = Dim, fontSize = 14.sp)
+            Text(if (busy) t("በመገናኘት ላይ… እስከ አንድ ደቂቃ ሊወስድ ይችላል።", "Connecting… this can take up to a minute.") else t("ለ7 ቀን በነፃ ይሞክሩ። አሁን ምንም ክፍያ የለም።", "Start my 7-day free trial. No payment now."), color = Dim, fontSize = 14.sp)
         }
         if (error.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
             Text(when (error) {
-                "used" -> "This phone already used its free trial with another number. Please call us."
-                "blocked" -> "This number can't be used on this phone right now. Please call us."
-                else -> "Could not reach ${Config.BASE}. Check the internet and try again."
+                "used" -> t("ይህ ስልክ በሌላ ቁጥር ነፃ ሙከራውን ተጠቅሟል። እባክዎ ይደውሉልን።", "This phone already used its free trial with another number. Please call us.")
+                "blocked" -> t("ይህ ቁጥር አሁን በዚህ ስልክ መጠቀም አይቻልም። እባክዎ ይደውሉልን።", "This number can't be used on this phone right now. Please call us.")
+                else -> t("ከአገልጋዩ ጋር መገናኘት አልተቻለም። ኢንተርኔትዎን ይፈትሹና እንደገና ይሞክሩ።", "Could not reach ${Config.BASE}. Check the internet and try again.")
             }, color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            if (error != "net") TextButton(onClick = onCall) { Text("Call us", color = Dim, fontSize = 18.sp) }
+            if (error != "net") TextButton(onClick = onCall) { Text(t("ይደውሉልን", "Call us"), color = Dim, fontSize = 18.sp) }
         }
     }
 }

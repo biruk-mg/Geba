@@ -22,9 +22,10 @@ class KeepAliveService : Service() {
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("geba", "Geba", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "geba") else Notification.Builder(this)
-        val n = b.setContentTitle("Geba").setContentText("ክፍያ በመጠበቅ ላይ · Listening for payments")
+        val n = b.setContentTitle("Geba").setContentText(t("ክፍያ በመጠበቅ ላይ", "Listening for payments"))
             .setSmallIcon(android.R.drawable.stat_notify_chat).setContentIntent(open).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
+        BubbleOverlay.sync(this)
         return START_STICKY
     }
 

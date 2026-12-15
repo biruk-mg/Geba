@@ -6,6 +6,7 @@ class GebaApp : Application() {
     lateinit var store: TripStore
     lateinit var speaker: Speaker
     lateinit var license: License
+    lateinit var goal: Goal
     override fun onCreate() {
         super.onCreate()
         // Save any crash so the app can show it on next start (so the developer can read it)
@@ -16,7 +17,10 @@ class GebaApp : Application() {
         }
         store = TripStore(this)
         speaker = Speaker(this)
+        Lang.init(this)
         license = License(this)
+        goal = Goal(this)
+        ReportWorker.schedule(this)
         if (license.collectorKey != null) PaymentQueue.schedule(this, periodic = true) // resend anything still waiting
     }
 }

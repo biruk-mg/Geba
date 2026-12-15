@@ -13,8 +13,14 @@ class SmsReceiver : BroadcastReceiver() {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val msgs = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         if (msgs.isEmpty() || msgs[0].originatingAddress?.trim() != "127") return
-        val parsed = TelebirrParser.parse(msgs.joinToString("") { it.messageBody ?: "" }) ?: return
+        val body = msgs.joinToString("") { it.messageBody ?: "" }
         val app = ctx.applicationContext as GebaApp
+        val parsed = TelebirrParser.parse(body)
+        if (parsed == null) {
+            // Not a "received" message. If this crew is on the payment screen, it may be their own payment confirmation: keep only its code.
+            if (app.license.collectorKey == null && app.license.payArmed()) TelebirrParser.sentTx(body)?.let { app.license.pendingTx = it }
+            return
+        }
         val ckey = app.license.collectorKey
         if (ckey != null) { // collector phone: save first, send when the server answers; never announce or lock
             if (!parsed.txId.startsWith("hash:")) {

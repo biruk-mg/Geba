@@ -48,6 +48,13 @@ class License(ctx: Context) {
     fun lockNow() { if (expired()) sp.edit().putBoolean("locked", true).apply() }
     fun hoursLeft() = (expiresAt - now()) / 3600_000
     fun daysLeft() = (expiresAt - now() + 86_399_999) / 86_400_000
+    /** Manual payment: while the plans screen is open, SmsReceiver may read the crew's own payment confirmation (code only). */
+    fun armPay() { sp.edit().putLong("armAt", System.currentTimeMillis()).apply() }
+    fun disarmPay() { sp.edit().remove("armAt").apply() }
+    fun payArmed(): Boolean { val t = sp.getLong("armAt", 0); return t > 0 && System.currentTimeMillis() - t < 3_600_000 }
+    var pendingTx: String?
+        get() { val t = sp.getLong("ptxAt", 0); return if (System.currentTimeMillis() - t < 3_600_000) sp.getString("ptx", null) else null }
+        set(v) { sp.edit().apply { if (v == null) { remove("ptx"); remove("ptxAt") } else { putString("ptx", v); putLong("ptxAt", System.currentTimeMillis()) } }.apply() }
     var trial: Boolean
         get() = sp.getBoolean("trial", false)
         set(v) { sp.edit().putBoolean("trial", v).apply() }

@@ -15,6 +15,10 @@ object TelebirrParser {
     private val nameRx = Regex("""from\s+(.{1,60}?)(?=\s*[(\[,]|\s+to\s+your|\s+on\s+\d|\s+\d{7,}|\.\s+(?:your|thank|current|balance)|\s*$)""", opts)
     private val txRx = Regex("""transaction\s*(?:number|id|no\.?)(?:\s+is\b)?\s*:?\s*([A-Z0-9]{8,})""", opts)
 
+    /** The crew's own payment confirmation (anything that is not a "received" message): only the transaction number is taken. */
+    fun sentTx(body: String): String? =
+        if (body.contains("received", true)) null else txRx.find(body)?.groupValues?.get(1)?.uppercase()
+
     fun parse(body: String): Parsed? {
         val isReceive = body.contains("received", true) || body.contains("ተቀብ")
         if (!isReceive) return null            // ignore "sent/paid/airtime" messages

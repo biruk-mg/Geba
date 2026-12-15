@@ -4,7 +4,10 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -56,13 +59,25 @@ private val Green = Color(0xFF21E371); private val OnGreen = Color(0xFF003916)
 fun fmt(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else "%.2f".format(d)
 
 class MainActivity : ComponentActivity() {
-    private val askSms = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val askPerms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED)
-            askSms.launch(Manifest.permission.RECEIVE_SMS)
+        val need = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.RECEIVE_SMS)
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            need.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (need.isNotEmpty()) askPerms.launch(need.toTypedArray())
         val app = application as GebaApp
+        KeepAliveService.start(this) // "Geba is listening" notification keeps the app alive in the background
+        if (app.license.phone != null) { // once, after the trial has started: ask Android to not stop Geba to save battery
+            val prefs = getSharedPreferences("boot", MODE_PRIVATE)
+            val pm = getSystemService(PowerManager::class.java)
+            if (!prefs.getBoolean("askedBatt", false) && !pm.isIgnoringBatteryOptimizations(packageName)) {
+                prefs.edit().putBoolean("askedBatt", true).apply()
+                runCatching { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+            }
+        }
         dark = app.license.dark
         setContent { GebaScreen(app) }
     }
@@ -117,6 +132,26 @@ fun GebaScreen(app: GebaApp) {
     }
     suspend fun waitReady() { var w = 0; while (!ready && w++ < 180) delay(500) } // up to 90 s
     val idLabel = lic.phone?.let { "…" + it.takeLast(4) } ?: ""
+    // The reader found a code: send it to the server, and keep trying for up to 2 minutes while your collector phone forwards the payment
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            val tx = lic.pendingTx; val ph = lic.phone
+            if (tx == null || ph == null || mode != "manual") continue
+            lic.pendingTx = null
+            val before = lic.expiresAt; payState = ""; screen = "checking"
+            waitReady()
+            var ok = false; var n = 0
+            while (!ok && n++ < 24) {
+                val code = withContext(Dispatchers.IO) { runCatching { Api.redeem(ph, tx) }.getOrNull() }
+                refresh()
+                ok = code == 200 || lic.expiresAt > before
+                if (!ok && code != null && code != 404) break // too small / blocked / too many tries: retrying won't help
+                if (!ok) delay(5000)
+            }
+            payState = if (ok) "ok" else "fail"
+        }
+    }
     LaunchedEffect(latest?.id) {
         if (latest != null && System.currentTimeMillis() - latest.time < 5000) {
             flash = latest; delay(3000); flash = null
@@ -134,6 +169,10 @@ fun GebaScreen(app: GebaApp) {
         return
     }
     val view = if (lic.blocked && screen != "collector") "blocked" else if (screen == "checking") "checking" else if (screen == "collector") "collector" else if (lic.phone == null || lic.expiresAt == 0L) "welcome" else if (locked) "plans" else screen
+    // Arm the reader of the crew's own payment message only while the payment screen is open (manual mode)
+    LaunchedEffect(view) {
+        if (view == "plans" && mode == "manual") lic.armPay() else if (view != "checking") lic.disarmPay()
+    }
     val trace = crash
     if (trace != null) { CrashScreen(trace) { crashPrefs.edit().remove("trace").apply(); crash = null }; return }
     if (view == "blocked") {

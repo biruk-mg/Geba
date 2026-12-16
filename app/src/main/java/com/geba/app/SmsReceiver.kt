@@ -37,7 +37,6 @@ class SmsReceiver : BroadcastReceiver() {
         val finish = { if (finished.compareAndSet(false, true)) pending.finish() }
         app.speaker.payment(parsed.name, parsed.amount) { finish() }
         Equb.announceIfDone(app) // says it once when the equb ring is full
-        BubbleOverlay.refresh()
         Handler(Looper.getMainLooper()).postDelayed({ finish() }, 8000) // safety timeout
     }
 }

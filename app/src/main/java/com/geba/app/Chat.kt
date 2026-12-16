@@ -15,7 +15,7 @@ import androidx.work.WorkerParameters
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
-/** The short messages shown by the floating bubble and in the weekly and monthly notifications. */
+/** The short summaries used in the weekly and monthly notifications. */
 object Chat {
     private fun line(label: String, s: Sum): String =
         label + ": " + s.trips + t(" ጉዞ", " trips") + " · " + s.seats + t(" ተሳፋሪ", " passengers") + " · " + Stats.money(s.total) + " " + cur()

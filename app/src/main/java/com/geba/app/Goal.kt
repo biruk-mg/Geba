@@ -3,14 +3,13 @@ package com.geba.app
 import android.content.Context
 import java.util.Calendar
 
-/** The crew's goal, for example a weekly equb of 5,000 birr. Payments fill the ring. Also the bubble and report settings. */
+/** The crew's goal, for example a weekly equb of 5,000 birr. Payments fill the ring. Also the report settings. */
 class Goal(ctx: Context) {
     private val sp = ctx.getSharedPreferences("goal", Context.MODE_PRIVATE)
     var amount: Long get() = sp.getLong("amount", 0); set(v) { sp.edit().putLong("amount", v).apply() }
     var period: String get() = sp.getString("period", "week") ?: "week"; set(v) { sp.edit().putString("period", v).apply() }
     var weekStart: Int get() = sp.getInt("ws", Calendar.MONDAY); set(v) { sp.edit().putInt("ws", v).apply() }
     var doneKey: String? get() = sp.getString("done", null); set(v) { sp.edit().putString("done", v).apply() }
-    var bubble: Boolean get() = sp.getBoolean("bubble", false); set(v) { sp.edit().putBoolean("bubble", v).apply() }
     var notify: Boolean get() = sp.getBoolean("notify", true); set(v) { sp.edit().putBoolean("notify", v).apply() }
     val enabled: Boolean get() = amount > 0
 }

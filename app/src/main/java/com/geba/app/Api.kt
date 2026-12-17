@@ -46,7 +46,9 @@ object Api {
     }
     /** Returns the HTTP code: 200 ok, 409 this phone already used a trial, 403 blocked / too many phones. */
     fun startTrial(phone: String, androidId: String) = post("/trial", JSONObject().put("phone", phone).put("deviceId", androidId))
-    fun redeem(phone: String, tx: String) = post("/redeem", JSONObject().put("phone", phone).put("tx", tx))
+    /** [link] is the receipt link from the crew's own payment message (optional). The server never opens it; it only takes the code from it. */
+    fun redeem(phone: String, tx: String, link: String? = null) =
+        post("/redeem", JSONObject().put("phone", phone).put("tx", TelebirrParser.anyCode(tx)).apply { if (link != null) put("link", link) })
     /** Collector phone only. One attempt; PaymentQueue keeps retrying. */
     fun forwardOnce(key: String, tx: String, amount: Double, name: String) =
         post("/collector/payment", JSONObject().put("tx", tx).put("amount", amount).put("name", name), key)

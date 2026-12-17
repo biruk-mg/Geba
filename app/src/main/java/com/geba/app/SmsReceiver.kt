@@ -18,7 +18,11 @@ class SmsReceiver : BroadcastReceiver() {
         val parsed = TelebirrParser.parse(body)
         if (parsed == null) {
             // Not a "received" message. If this crew is on the payment screen, it may be their own payment confirmation: keep only its code.
-            if (app.license.collectorKey == null && app.license.payArmed()) TelebirrParser.sentTx(body)?.let { app.license.pendingTx = it }
+            if (app.license.collectorKey == null && app.license.payArmed()) {
+                val to = TelebirrParser.sentTo(body); val mine = app.license.payLast4
+                if (to != null && mine != null && to != mine) return // this payment went to somebody else, not to you
+                TelebirrParser.sentTx(body)?.let { app.license.pendingLink = TelebirrParser.receiptLink(body); app.license.pendingTx = it }
+            }
             return
         }
         val ckey = app.license.collectorKey

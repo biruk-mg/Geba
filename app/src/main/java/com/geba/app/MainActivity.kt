@@ -121,7 +121,7 @@ fun GebaScreen(app: GebaApp) {
             lic.sync(it.getLong("now"), it.getLong("expiresAt"))
             lic.setControl(it.optBoolean("blocked"), it.optString("message"), it.optString("updateUrl"))
             lic.trial = it.optBoolean("trial")
-            mode = it.optString("mode", "chapa"); payNumber = it.optString("payNumber", "")
+            mode = it.optString("mode", "chapa"); payNumber = it.optString("payNumber", ""); lic.payLast4 = payNumber.filter { c -> c.isDigit() }.takeLast(4).ifEmpty { null }
             val a = it.getJSONArray("plans")
             plans = (0 until a.length()).map { i -> a.getJSONObject(i).let { p -> Triple(p.getString("id"), p.getString("label"), p.getInt("price")) } }
         } }
@@ -146,14 +146,14 @@ fun GebaScreen(app: GebaApp) {
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000)
-            val tx = lic.pendingTx; val ph = lic.phone
+            val tx = lic.pendingTx; val ph = lic.phone; val link = lic.pendingLink
             if (tx == null || ph == null || mode != "manual") continue
-            lic.pendingTx = null
+            lic.pendingTx = null; lic.pendingLink = null
             val before = lic.expiresAt; payState = ""; screen = "checking"
             waitReady()
             var ok = false; var n = 0
             while (!ok && n++ < 24) {
-                val code = withContext(Dispatchers.IO) { runCatching { Api.redeem(ph, tx) }.getOrNull() }
+                val code = withContext(Dispatchers.IO) { runCatching { Api.redeem(ph, tx, link) }.getOrNull() }
                 refresh()
                 ok = code == 200 || lic.expiresAt > before
                 if (!ok && code != null && code != 404) break // too small / blocked / too many tries: retrying won't help
@@ -327,7 +327,7 @@ fun GebaScreen(app: GebaApp) {
             }
             // pay recommendation during the free trial
             if (lic.trial && days > 0 && !ending) {
-                val wk = plans.firstOrNull { it.first == "week" } ?: plans.firstOrNull()
+                val wk = plans.firstOrNull { it.first == "month" } ?: plans.firstOrNull() // the month is the plan we recommend
                 if (wk != null) {
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(AccentSoft).clickable { screen = "plans" }.padding(14.dp),
@@ -411,14 +411,22 @@ fun PlansScreen(plans: List<Triple<String, String, Int>>, locked: Boolean, mode:
         else Text(t("ጊዜዎ አልቋል", "Your time is up"), color = Fg, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(16.dp))
         if (plans.isEmpty()) Text(t("ኢንተርኔት የለም። ያገናኙና ጥቂት ይጠብቁ…", "No internet. Connect and wait a moment…"), color = Dim, fontSize = 18.sp)
-        plans.forEach { (pid, label, price) ->
-            val rec = pid == "week"
+        val dayPrice = plans.firstOrNull { it.first == "day" }?.third ?: 20
+        plans.sortedBy { when (it.first) { "month" -> 0; "week" -> 1; "day" -> 2; else -> 3 } }.forEach { (pid, label, price) ->
+            val rec = pid == "month"
+            val planDays = when (pid) { "day" -> 1; "week" -> 7; "month" -> 30; else -> 0 }
+            val perDay = if (planDays > 0) price.toDouble() / planDays else 0.0
+            val save = if (planDays > 1 && dayPrice > 0) Math.round((1 - perDay / dayPrice) * 100).toInt() else 0
             val m = Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(16.dp)).background(CardBg)
                 .border(if (rec) 2.dp else 1.dp, if (rec) Accent else Outline, RoundedCornerShape(16.dp))
             Row((if (mode == "manual") m else m.clickable { onPick(pid) }).padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
+                Column(Modifier.weight(1f)) {
+                    if (rec) Text(t("★ ምርጥ ዋጋ", "★ Best value"), color = AccentSoftFg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Text(planLabel(pid, label), color = Fg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    if (rec) Text(t("★ ይመከራል", "★ Recommended"), color = AccentSoftFg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    if (planDays > 1) {
+                        val pd = "%.1f".format(Locale.US, perDay).removeSuffix(".0")
+                        Text(t("በቀን $pd ብር", "$pd birr a day") + (if (save > 0) " · " + t("$save% ይቆጥባሉ", "save $save%") else ""), color = if (save > 0) PaidFg else Dim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
                 Text("$price ${cur()}", color = Fg, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
             }

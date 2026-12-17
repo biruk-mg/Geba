@@ -52,6 +52,13 @@ class License(ctx: Context) {
     fun armPay() { sp.edit().putLong("armAt", System.currentTimeMillis()).apply() }
     fun disarmPay() { sp.edit().remove("armAt").apply() }
     fun payArmed(): Boolean { val t = sp.getLong("armAt", 0); return t > 0 && System.currentTimeMillis() - t < 3_600_000 }
+    /** Last 4 digits of YOUR telebirr number (from the server). Used to ignore payments the crew sends to other people. */
+    var payLast4: String?
+        get() = sp.getString("pay4", null)
+        set(v) { sp.edit().apply { if (v == null) remove("pay4") else putString("pay4", v) }.apply() }
+    var pendingLink: String?
+        get() = sp.getString("plink", null)
+        set(v) { sp.edit().apply { if (v == null) remove("plink") else putString("plink", v) }.apply() }
     var pendingTx: String?
         get() { val t = sp.getLong("ptxAt", 0); return if (System.currentTimeMillis() - t < 3_600_000) sp.getString("ptx", null) else null }
         set(v) { sp.edit().apply { if (v == null) { remove("ptx"); remove("ptxAt") } else { putString("ptx", v); putLong("ptxAt", System.currentTimeMillis()) } }.apply() }

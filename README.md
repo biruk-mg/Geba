@@ -1,7 +1,7 @@
 # Geba
 
 Android app for Addis Ababa minibus crews (redats). When a passenger pays by telebirr, the phone says it aloud
-("ሃያ ብር ገብቷል, Lakech"), counts the paid seats per trip, and keeps day, week and month totals, plus an Equb goal ring.
+("ሃያ ብር ገብቷል,"), counts the paid seats per trip, and keeps day, week and month totals, plus an Equb goal ring.
 If the phone is silent, the money has not come in.
 
 Crews get a 7-day free trial, then pay the owner of Geba: **20 birr a day, 110 a week, 350 a month** (prices are set on the server).

@@ -193,7 +193,7 @@ fun GebaScreen(app: GebaApp) {
     }
     if (view == "welcome") {
         WelcomeScreen(lic.phone?.let { "0" + it.drop(3) } ?: "", trialErr, trialBusy, ready,
-            { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Api.SUPPORT))) }) { p ->
+            { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Api.SUPPORT))) }) { p, invite ->
             scope.launch {
                 trialBusy = true; trialErr = ""
                 waitReady() // the server may still be waking up; continue by itself when it answers
@@ -203,7 +203,12 @@ fun GebaScreen(app: GebaApp) {
                     code = withContext(Dispatchers.IO) { runCatching { Api.startTrial(p, lic.androidId) }.getOrNull() }
                     if (code != null && code < 500) break
                 }
-                if (code == 200) { lic.phone = p; refresh() }
+                if (code == 200) {
+                    lic.phone = p
+                    // a wrong code never blocks the trial; it can be added again under "My code" before the first payment
+                    if (invite.length == 5) withContext(Dispatchers.IO) { runCatching { Api.refApply(p, lic.androidId, invite) } }
+                    refresh()
+                }
                 trialErr = when {
                     code == 200 && lic.expiresAt > 0L -> ""
                     code == 409 -> "used"
@@ -250,6 +255,7 @@ fun GebaScreen(app: GebaApp) {
     if (view == "today") { TodayScreen(snap, app) { screen = "trip" }; return }
     if (view == "report") { ReportScreen(app) { screen = "trip" }; return }
     if (view == "settings") { SettingsScreen(app) { screen = "trip" }; return }
+    if (view == "mycode") { MyCodeScreen(lic) { screen = "trip" }; return }
     if (view == "check") { CheckScreen(snap) { screen = "trip" }; return }
 
     val total = trip.sumOf { it.amount }
@@ -268,6 +274,7 @@ fun GebaScreen(app: GebaApp) {
             }
         }
         if (menu) {
+            SoftButton(t("🎁 የእኔ ኮድ", "🎁 My code"), Modifier.fillMaxWidth()) { menu = false; screen = "mycode" }
             Spacer(Modifier.height(10.dp))
             Panel(Modifier.fillMaxWidth(), pad = 8.dp) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -533,7 +540,8 @@ fun CrashScreen(trace: String, onDone: () -> Unit) {
 }
 
 @Composable
-fun WelcomeScreen(phoneInit: String, error: String, busy: Boolean, ready: Boolean, onCall: () -> Unit, onStart: (String) -> Unit) {
+fun WelcomeScreen(phoneInit: String, error: String, busy: Boolean, ready: Boolean, onCall: () -> Unit, onStart: (String, String) -> Unit) {
+    var invite by remember { mutableStateOf("") }
     var text by remember { mutableStateOf(phoneInit) }
     var confirming by remember { mutableStateOf(false) }
     val norm = Api.normPhone(text)
@@ -553,6 +561,8 @@ fun WelcomeScreen(phoneInit: String, error: String, busy: Boolean, ready: Boolea
             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Fg, unfocusedTextColor = Fg, focusedBorderColor = Accent, unfocusedBorderColor = Outline))
         Spacer(Modifier.height(6.dp))
         Text(if (ready) t("ዝግጁ ✓", "Ready ✓") else t("በመገናኘት ላይ…", "Connecting…"), color = Dim, fontSize = 13.sp)
+        Spacer(Modifier.height(12.dp))
+        CodeField(invite) { invite = it }
         Spacer(Modifier.height(20.dp))
         if (confirming && norm != null && !busy) {
             Panel(Modifier.fillMaxWidth()) {
@@ -560,7 +570,7 @@ fun WelcomeScreen(phoneInit: String, error: String, busy: Boolean, ready: Boolea
                 Text("0" + norm.drop(3), color = Fg, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
             }
             Spacer(Modifier.height(12.dp))
-            PrimaryButton(t("አዎ፣ ነፃ ሙከራውን ጀምር", "Yes, start free trial"), Modifier.fillMaxWidth()) { onStart(norm) }
+            PrimaryButton(t("አዎ፣ ነፃ ሙከራውን ጀምር", "Yes, start free trial"), Modifier.fillMaxWidth()) { onStart(norm, invite) }
             Spacer(Modifier.height(8.dp))
             SoftButton(t("ቁጥር ቀይር", "Change number"), Modifier.fillMaxWidth()) { confirming = false }
         } else {

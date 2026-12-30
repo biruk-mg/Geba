@@ -541,6 +541,7 @@ fun CrashScreen(trace: String, onDone: () -> Unit) {
 
 @Composable
 fun WelcomeScreen(phoneInit: String, error: String, busy: Boolean, ready: Boolean, onCall: () -> Unit, onStart: (String, String) -> Unit) {
+    var agreed by remember { mutableStateOf(false) }
     var invite by remember { mutableStateOf("") }
     var text by remember { mutableStateOf(phoneInit) }
     var confirming by remember { mutableStateOf(false) }
@@ -563,6 +564,12 @@ fun WelcomeScreen(phoneInit: String, error: String, busy: Boolean, ready: Boolea
         Text(if (ready) t("ዝግጁ ✓", "Ready ✓") else t("በመገናኘት ላይ…", "Connecting…"), color = Dim, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
         CodeField(invite) { invite = it }
+        val ctx = LocalContext.current
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Checkbox(checked = agreed, onCheckedChange = { agreed = it })
+            Text(t("በግላዊነት ፖሊሲውና በውሉ እስማማለሁ", "I agree to the privacy policy and terms"), color = Fg, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        }
+        SoftButton(t("አንብብ", "Read them"), Modifier.fillMaxWidth()) { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Config.BASE + "/legal"))) }
         Spacer(Modifier.height(20.dp))
         if (confirming && norm != null && !busy) {
             Panel(Modifier.fillMaxWidth()) {
@@ -570,7 +577,7 @@ fun WelcomeScreen(phoneInit: String, error: String, busy: Boolean, ready: Boolea
                 Text("0" + norm.drop(3), color = Fg, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
             }
             Spacer(Modifier.height(12.dp))
-            PrimaryButton(t("አዎ፣ ነፃ ሙከራውን ጀምር", "Yes, start free trial"), Modifier.fillMaxWidth()) { onStart(norm, invite) }
+            PrimaryButton(t("አዎ፣ ነፃ ሙከራውን ጀምር", "Yes, start free trial"), Modifier.fillMaxWidth(), enabled = agreed) { onStart(norm, invite) }
             Spacer(Modifier.height(8.dp))
             SoftButton(t("ቁጥር ቀይር", "Change number"), Modifier.fillMaxWidth()) { confirming = false }
         } else {

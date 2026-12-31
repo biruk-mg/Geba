@@ -121,7 +121,7 @@ fun MyCodeScreen(lic: License, onBack: () -> Unit) {
             val p = list.getJSONObject(n)
             val paid = p.getString("status") == "paid"
             Panel(Modifier.fillMaxWidth()) {
-                Text(fmt(p.getDouble("amount")) + t(" ብር · ", " birr · ") + if (paid) t("ተከፍሏል ✓", "Paid ✓") else t("በመጠባበቅ ላይ", "Waiting"), color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(fmt(p.getDouble("amount")) + t(" ብር · ", " birr · ") + if (paid) t("ተከፍሏል ✓", "Paid ✓") else if (p.getString("status") == "rejected") t("አልተቀበለም", "Rejected") else t("በመጠባበቅ ላይ", "Waiting"), color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text(SimpleDateFormat("dd MMM, HH:mm", Locale.US).format(Date(p.getLong("at"))), color = Dim, fontSize = 13.sp)
             }
         }

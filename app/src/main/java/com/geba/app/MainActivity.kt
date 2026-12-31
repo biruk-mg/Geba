@@ -230,7 +230,7 @@ fun GebaScreen(app: GebaApp) {
         return
     }
     if (view == "plans") {
-        PlansScreen(plans, locked, mode, payNumber, idLabel, ready, { screen = "trip" }, { code ->
+        PlansScreen(plans, locked, mode, payNumber, idLabel, ready, { screen = "help" }, { screen = "trip" }, { code ->
             scope.launch {
                 val ph = lic.phone ?: return@launch
                 val before = lic.expiresAt; payState = ""; screen = "checking"
@@ -416,7 +416,7 @@ fun TodayScreen(snap: Snapshot, app: GebaApp, onBack: () -> Unit) {
 }
 
 @Composable
-fun PlansScreen(plans: List<Triple<String, String, Int>>, locked: Boolean, mode: String, payNumber: String, shortId: String, ready: Boolean,
+fun PlansScreen(plans: List<Triple<String, String, Int>>, locked: Boolean, mode: String, payNumber: String, shortId: String, ready: Boolean, onHelp: () -> Unit,
                 onBack: () -> Unit, onRedeem: (String) -> Unit, onPick: (String) -> Unit) {
     if (!locked) BackHandler(onBack = onBack)
     val clip = LocalClipboardManager.current
@@ -425,6 +425,7 @@ fun PlansScreen(plans: List<Triple<String, String, Int>>, locked: Boolean, mode:
         if (!locked) TopBar(t("ያራዝሙ", "Extend"), onBack)
         else Text(t("ጊዜዎ አልቋል", "Your time is up"), color = Fg, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(16.dp))
+        SoftButton(t("❓ እገዛ · ከፍያለሁ ግን አልከፈተም", "❓ Help · I paid but it didn't open"), Modifier.fillMaxWidth()) { onHelp() }
         if (plans.isEmpty()) Text(t("ኢንተርኔት የለም። ያገናኙና ጥቂት ይጠብቁ…", "No internet. Connect and wait a moment…"), color = Dim, fontSize = 18.sp)
         val dayPrice = plans.firstOrNull { it.first == "day" }?.third ?: 20
         plans.sortedBy { when (it.first) { "month" -> 0; "week" -> 1; "day" -> 2; else -> 3 } }.forEach { (pid, label, price) ->

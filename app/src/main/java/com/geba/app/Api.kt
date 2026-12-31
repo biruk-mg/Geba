@@ -55,6 +55,8 @@ object Api {
     fun refInfo(phone: String, id: String) = call("GET", "/ref?p=$phone&d=$id")
     fun refApply(phone: String, id: String, code: String) = post("/ref/apply", JSONObject().put("phone", phone).put("deviceId", id).put("code", code))
     fun refPayout(phone: String, id: String) = post("/ref/payout", JSONObject().put("phone", phone).put("deviceId", id))
+    fun myPayments(phone: String, id: String) = call("GET", "/my/payments?p=$phone&d=$id")
+    fun latest() = call("GET", "/latest")
     fun status(phone: String, androidId: String, v: Int) = call("GET", "/status?p=$phone&d=$androidId&v=$v")
     fun pay(phone: String, plan: String) =
         call("POST", "/pay", JSONObject().put("phone", phone).put("plan", plan).toString()).getString("url")

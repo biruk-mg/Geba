@@ -178,6 +178,10 @@ fun GebaScreen(app: GebaApp) {
         }
         return
     }
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
+    var guided by remember { mutableStateOf(guideSeen(appCtx)) }
+    if (!guided) { GuideScreen { guided = true }; return }
+    if (!lic.blocked && screen in listOf("health", "help", "myplan", "about")) { InfoPages(screen, lic) { screen = it }; return }
     val view = if (lic.blocked && screen != "collector") "blocked" else if (screen == "checking") "checking" else if (screen == "collector") "collector" else if (lic.phone == null || lic.expiresAt == 0L) "welcome" else if (locked) "plans" else screen
     // Arm the reader of the crew's own payment message only while the payment screen is open (manual mode)
     LaunchedEffect(view) {
@@ -273,7 +277,11 @@ fun GebaScreen(app: GebaApp) {
                 RoundIconButton("⋯") { menu = !menu }
             }
         }
+        UpdateBanner()
         if (menu) {
+            listOf("health" to t("✅ ገባ እየሰራ ነው?", "✅ Is Geba working?"), "help" to t("❓ እገዛ", "❓ Help"), "myplan" to t("⭐ የእኔ እቅድ", "⭐ My plan"), "about" to t("ℹ️ ስለ ገባ", "ℹ️ About")).forEach { (id, label) ->
+                SoftButton(label, Modifier.fillMaxWidth()) { menu = false; screen = id }
+            }
             SoftButton(t("🎁 የእኔ ኮድ", "🎁 My code"), Modifier.fillMaxWidth()) { menu = false; screen = "mycode" }
             Spacer(Modifier.height(10.dp))
             Panel(Modifier.fillMaxWidth(), pad = 8.dp) {
